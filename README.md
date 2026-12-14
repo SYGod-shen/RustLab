@@ -1,5 +1,7 @@
 # RustLab v0.3.3 · Windows Rust 学习工作台
 
+[![Windows CI](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml/badge.svg?branch=main)](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml) · **[下载 Windows x64 安装包](https://github.com/SYGod-shen/RustLab/releases/latest/download/RustLab-windows-x64.zip)** · [版本说明](https://github.com/SYGod-shen/RustLab/releases/latest) · [SHA-256 校验文件](https://github.com/SYGod-shen/RustLab/releases/latest/download/RustLab-windows-x64.zip.sha256)
+
 中文桌面课程，共 12 个阶段 120 节，面向有其他语言编程经验的 Rust 初学者。课程从命令行任务清单起步，逐步学习所有权、集合、抽象、测试、并发、异步和后端开发，最后交付可在本机启动的 TaskFlow 服务。
 
 从 GitHub 克隆仓库或下载源码后，按[从源代码开发](#从源代码开发)准备 mise 环境并启动客户端。需要 Windows 压缩包时，在仓库根目录用 PowerShell 7 运行 `pwsh -File .\scripts\package.ps1`，生成的文件位于 `dist`。
@@ -16,7 +18,15 @@
 
 ## 使用发布包
 
-解压 `RustLab-windows-x64.zip`，双击其中的 `RustLab.exe` 即可打开。也可以在解压后的 RustLab 目录使用 PowerShell 7 为当前用户安装。
+在 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases) 下载 `RustLab-windows-x64.zip` 和同名的 `.sha256` 文件。下载页中的 `Source code` 是项目源码。在下载目录用 PowerShell 7 核对压缩包。
+
+```powershell
+$zip = '.\RustLab-windows-x64.zip'
+$expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Split(' ')[0]
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw '压缩包校验失败，请重新下载。' }
+```
+
+解压后双击 `RustLab.exe` 即可打开。也可以在解压后的 RustLab 目录使用 PowerShell 7 为当前用户安装。
 
 ```powershell
 pwsh -File .\install.ps1
@@ -139,7 +149,16 @@ mise install
 mise exec -- cargo run -p rustlab-app
 pwsh -File .\scripts\verify.ps1 -Courses -Analyzer
 pwsh -File .\scripts\package.ps1
+pwsh -File .\scripts\test-package.ps1
 ```
+
+### GitHub Actions 持续集成
+
+推送到 `main` 或向 `main` 提交 Pull Request 时，[Windows CI](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml) 会在 Windows x64 环境里通过 mise 准备工具链，运行下方验证、打包，并测试当前用户安装、快捷方式和卸载。也可以在这个页面选择 **Run workflow** 手动执行。
+
+主分支推送和手动运行成功后，打开相应运行记录，在 **Artifacts** 下载经过校验的 ZIP。构建产物保留 14 天，摘要中列出 SHA-256。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
+
+本地执行 `test-package.ps1` 只核对 ZIP 结构和三个文件的哈希。安装与卸载测试只在临时的 GitHub 托管 Windows 环境中进行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
 
 验证脚本会运行格式检查、严格 Clippy、工作区测试、真实运行器、格式化回退和离线毕业项目测试。`-Courses` 检查全部示例、参考实现和验收用例。`-Analyzer` 额外验证本机 rust-analyzer 的悬停文档、参数提示及补全。第 03-05 课检查过程中的 E0382 属于预期结果。发布包生成在 `dist`。
 
