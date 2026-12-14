@@ -46,6 +46,11 @@ impl Assistance {
             self.query_due = Some(0.);
             self.retries = 0;
         }
+        // A hover during indexing can produce an empty or incomplete reply.
+        // Recheck only if the pointer is still on this symbol at render time.
+        if let Some(h) = &mut self.hover {
+            h.sent = false;
+        }
     }
     pub fn retry(&mut self, now: f64, health: AnalyzerStatus) {
         if self.completion.is_none() || self.query_due.is_some() {
@@ -660,7 +665,9 @@ impl Editor {
             let h = self.assist.hover.as_mut().unwrap();
             if now - h.since >= 0.32 {
                 if !h.sent {
-                    h.body = declaration(&self.doc.src, at);
+                    if h.body.is_empty() {
+                        h.body = declaration(&self.doc.src, at);
+                    }
                     if let Some(c) = &self.client {
                         c.ask(
                             Query::Hover,

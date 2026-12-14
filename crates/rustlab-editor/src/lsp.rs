@@ -1196,8 +1196,11 @@ mod tests {
         let complete = text.rfind("task_title").unwrap() + 5;
         let mut found = (false, false, false);
         let deadline = Instant::now() + Duration::from_secs(65);
-        let mut status = String::new();
-        while Instant::now() < deadline && found != (true, true, true) {
+        // Local symbols can resolve while the server is still indexing. Wait
+        // for both conditions before handing the live session to the widget.
+        let mut status = AnalyzerStatus::Starting;
+        let ready = |found, status| found == (true, true, true) && status == AnalyzerStatus::Ready;
+        while Instant::now() < deadline && !ready(found, status) {
             for (kind, at) in [
                 (Query::Hover, hover),
                 (Query::Signature, sig),
@@ -1211,9 +1214,7 @@ mod tests {
                 .recv_timeout(end.saturating_duration_since(Instant::now()))
             {
                 match reply {
-                    Update::Status(s) => {
-                        status = s.label().into();
-                    }
+                    Update::Status(s) => status = s,
                     Update::Hover(1, _, s) => {
                         found.0 |= s.contains("merge") && s.contains("Merge a task title");
                     }
@@ -1226,11 +1227,11 @@ mod tests {
                     }
                     _ => {}
                 }
-                if found == (true, true, true) {
+                if ready(found, status) || status == AnalyzerStatus::Unavailable {
                     break;
                 }
             }
-            if status.contains("不可用") {
+            if status == AnalyzerStatus::Unavailable {
                 break;
             }
         }
@@ -1240,19 +1241,23 @@ mod tests {
         editor.open(&file);
         editor.enable_lsp(true);
         editor.client = Some(client);
+        editor.health = status;
+        // The client has already opened this exact text at version 1.
+        editor.needs_sync = false;
         editor.revision = 1;
         editor.source = text.into();
         let mut code = text.to_owned();
         let mut pointer = None;
         let mut typed = false;
         let mut tooltip = String::new();
-        for frame in 0..160 {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(15) {
             let raw = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
                     egui::vec2(1120., 660.),
                 )),
-                time: Some(1. + frame as f64 / 40.),
+                time: Some(1. + started.elapsed().as_secs_f64()),
                 events: pointer.into_iter().map(egui::Event::PointerMoved).collect(),
                 ..Default::default()
             };
@@ -1267,9 +1272,8 @@ mod tests {
                     if label == text {
                         let line = &shape.galley.rows[2];
                         let col = text.lines().nth(2).unwrap().find("_n =").unwrap();
-                        pointer = Some(
-                            shape.pos + egui::vec2(line.x_offset(col) + 4., line.rect.center().y),
-                        );
+                        let x = (line.x_offset(col) + line.x_offset(col + 1)) * 0.5;
+                        pointer = Some(shape.pos + egui::vec2(x, line.rect.center().y));
                     } else if label.contains("_n") {
                         tooltip = label.to_owned();
                         typed |= label.contains("usize");
@@ -1296,7 +1300,7 @@ mod tests {
                     egui::Pos2::ZERO,
                     egui::vec2(1120., 660.),
                 )),
-                time: Some(6. + n as f64 / 40.),
+                time: Some(1. + started.elapsed().as_secs_f64()),
                 events: input.into_iter().collect(),
                 ..Default::default()
             };
@@ -1319,12 +1323,14 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(100));
         }
-        assert_eq!(
-            found,
-            (true, true, true),
-            "hover, signature, completion. {status}"
+        assert!(
+            ready(found, status),
+            "hover, signature, completion: {found:?}, analyzer: {status:?}"
         );
-        assert!(typed, "expected inferred type on _n, got {tooltip:?}");
+        assert!(
+            typed,
+            "expected inferred type on _n, got {tooltip:?}, pointer {pointer:?}, analyzer {status:?}"
+        );
         assert!(
             automatic,
             "missing automatic semantic completions for {code:?}, suggestions {remaining:?}"

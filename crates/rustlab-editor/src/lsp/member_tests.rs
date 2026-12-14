@@ -100,8 +100,8 @@ impl Fixture {
         f
     }
 
-    fn frame(&mut self, now: f64, events: Vec<Event>) -> Vec<String> {
-        let out = self.ctx.run(
+    fn draw(&mut self, now: f64, events: Vec<Event>) -> egui::FullOutput {
+        self.ctx.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -116,8 +116,12 @@ impl Fixture {
                     self.editor.show(ui, &mut self.code);
                 });
             },
-        );
-        out.shapes
+        )
+    }
+
+    fn frame(&mut self, now: f64, events: Vec<Event>) -> Vec<String> {
+        self.draw(now, events)
+            .shapes
             .into_iter()
             .filter_map(|shape| match shape.shape {
                 egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
@@ -176,6 +180,60 @@ fn key(key: Key) -> Vec<Event> {
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     }]
+}
+
+#[test]
+fn stationary_hover_refreshes_after_indexing_and_stops_on_pointer_exit() {
+    let mut f = Fixture::new();
+    f.status(AnalyzerStatus::Indexing);
+    // Derive the hit position from the editor's actual font metrics.
+    let output = f.draw(0.01, vec![]);
+    let pointer = output
+        .shapes
+        .iter()
+        .find_map(|s| {
+            if let egui::Shape::Text(label) = &s.shape
+                && label.galley.text() == f.code
+            {
+                let row = &label.galley.rows[2];
+                let x = (row.x_offset(4) + row.x_offset(5)) * 0.5;
+                return Some(label.pos + egui::vec2(x, row.rect.center().y));
+            }
+            None
+        })
+        .unwrap();
+    let hover = |f: &Fixture| {
+        f.requests
+            .try_iter()
+            .filter_map(|q| match q {
+                Input::Ask(Query::Hover, version, at, _) => Some((version, at)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    f.frame(0.05, vec![Event::PointerMoved(pointer)]);
+    f.frame(0.55, vec![]);
+    let first = hover(&f);
+    assert_eq!(first.len(), 1);
+    let (rev, at) = first[0];
+    f.tx.send(Update::Hover(rev, at, String::new())).unwrap();
+    f.frame(0.60, vec![]);
+    f.status(AnalyzerStatus::Ready);
+    f.frame(0.65, vec![]);
+    assert_eq!(hover(&f), first, "refresh without a second pointer event");
+    f.tx.send(Update::Hover(rev, at, "let s: &str".into()))
+        .unwrap();
+    f.frame(0.80, vec![]);
+    let labels = f.frame(1.00, vec![]);
+    assert!(
+        labels.iter().any(|label| label == "let s: &str"),
+        "{labels:?}"
+    );
+    f.frame(1.10, vec![Event::PointerGone]);
+    f.status(AnalyzerStatus::Indexing);
+    f.status(AnalyzerStatus::Ready);
+    f.frame(1.50, vec![]);
+    assert!(hover(&f).is_empty());
 }
 
 #[test]
