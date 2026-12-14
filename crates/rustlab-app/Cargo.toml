@@ -1,0 +1,25 @@
+[package]
+name = "rustlab-app"
+version = "0.3.3"
+edition = "2024"
+
+[features]
+ui-replay = []
+
+[dependencies]
+anyhow.workspace = true
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts","glow","x11"] }
+egui.workspace = true
+rustlab-course = { path = "../rustlab-course" }
+rustlab-storage = { path = "../rustlab-storage" }
+rustlab-ui = { path = "../rustlab-ui" }
+rustlab-visual = { path = "../rustlab-visual" }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+rustlab-editor = { path = "../rustlab-editor" }
+rustlab-runner = { path = "../rustlab-runner" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }

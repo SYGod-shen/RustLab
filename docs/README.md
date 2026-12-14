@@ -1,0 +1,35 @@
+# RustLab 文档
+
+[返回项目首页](../README.md) · [课程与练习说明](v0.1-requirements.md) · [TaskFlow 本地运行指南](../courses/advanced/README.md)
+
+需求文档按产品版本说明用户场景、功能边界和验收条件。带补丁号的发布记录保留当时的运行结果、截图和环境，历史默认值可能与当前版本不同。
+
+## 各版需求与发布记录
+
+| 产品版本 | 需求与验收 | 发布时的验证材料 |
+| --- | --- | --- |
+| v0.1 | [学习流程与 120 节课程](v0.1-requirements.md) | 首版需求为回溯整理，可用[课程目录](../crates/rustlab-course/src/lib.rs)及[课程审计](../crates/rustlab-course/examples/audit.rs)复查 |
+| v0.2 | [主题、布局、缩放、过渡和通知](v0.2-requirements.md) | [v0.2.0 交互与外观](v0.2.0.md) · [窗口回调计时](v0.2.0-frame-times.csv) · [v0.2.1 停止提示](stopped-window.png) |
+| v0.3 | [编辑器、自动补全及异常恢复](v0.3-requirements.md) | [v0.3.0 编辑器](v0.3.0.md) · [窗口回调计时](v0.3.0-frame-times.csv) · [v0.3.1 输入联想回放](autocomplete.gif) · [v0.3.2 语义分析](v0.3.2.md) · [v0.3.3 成员补全](v0.3.3.md) |
+
+## 按任务查看
+
+| 想了解的操作 | 界面与演示 |
+| --- | --- |
+| 从课程回到工作台 | [学习首页](home.png) · [课程中心](course.png) · [工作台](learn.png) · [复习中心](review.png) |
+| 理解所有权与借用 | [实验室分步演示](lab-motion.gif) · [诊断定位](diagnostic.png) · [练习验收](feedback.gif) |
+| 调整使用习惯 | [六种配色](themes.png) · [缩放预览](zoom.gif) · [主题和面板](appearance.gif) · [命令面板](commands.png) |
+| 读写与对比代码 | [编辑操作回放](editor.gif) · [窄窗口](editor-narrow.png) · [版本差异](editor-diff.png) |
+| 理解补全来源 | [基础名称](autocomplete.gif) · [跨模块字段和方法](semantic.gif) · [字符串成员](string-completion.gif) · [参数提示](semantic-signature.png) |
+
+## 如何复查
+
+在仓库根目录使用 PowerShell 7。按[开发说明](../README.md#从源代码开发)准备 mise 管理的 Rust 工具链和本机编译环境。验证脚本会调用 Cargo，界面回放需要可用的 Windows 桌面。
+
+```powershell
+pwsh -NoProfile -File .\scripts\verify.ps1 -Courses -Analyzer
+.\scripts\replay.ps1 -Scene normal,narrow,appearance,zoom,feedback,stop,lab
+.\scripts\replay.ps1 -Scene editor,editor-small,autocomplete,semantic,strings
+```
+
+[验证脚本](../scripts/verify.ps1)覆盖格式、严格 Clippy、工作区测试、真实运行器、课程审计和分析器集成。[回放脚本](../scripts/replay.ps1)使用 `target` 下的临时数据与原生窗口，逐帧校验输出。部分演示动图缩短了编译和索引等待并延长了菜单停留时间，不能用作性能基准。

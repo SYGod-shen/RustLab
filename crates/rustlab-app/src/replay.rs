@@ -1,0 +1,754 @@
+//! Opt-in native QA fixture, never built into the distributed client.
+//! Select a scenario with --replay followed by one of the options in Scenario::choose.
+//! egui consumes these events itself. Nothing is sent to other windows.
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scenario {
+    Journey,
+    Editor,
+    EditorSmall,
+    Autocomplete,
+    Semantic,
+    Strings,
+    Narrow,
+    Lab,
+    Zoom,
+    Appearance,
+    Feedback,
+    Stop,
+    Timings,
+}
+
+impl Scenario {
+    fn choose() -> Self {
+        for arg in std::env::args() {
+            match arg.as_str() {
+                "--lab" => return Self::Lab,
+                "--zoom" => return Self::Zoom,
+                "--narrow" => return Self::Narrow,
+                "--editor" => return Self::Editor,
+                "--editor-small" => return Self::EditorSmall,
+                "--autocomplete" => return Self::Autocomplete,
+                "--semantic" => return Self::Semantic,
+                "--strings" => return Self::Strings,
+                "--appearance" => return Self::Appearance,
+                "--feedback" => return Self::Feedback,
+                "--stop" => return Self::Stop,
+                "--timings" => return Self::Timings,
+                _ => {}
+            }
+        }
+        Self::Journey
+    }
+    fn config(self) -> (&'static str, u32) {
+        match self {
+            Self::Journey => ("replay", 226),
+            Self::Editor => ("editor-replay", 338),
+            Self::EditorSmall => ("editor-small-replay", 338),
+            Self::Autocomplete => ("autocomplete-replay", 207),
+            Self::Semantic => ("semantic-replay", 190),
+            Self::Strings => ("strings-replay", 230),
+            Self::Narrow => ("narrow", 226),
+            Self::Lab => ("lab-replay", 154),
+            Self::Zoom => ("zoom-replay", 88),
+            Self::Appearance => ("appearance-replay", 404),
+            Self::Feedback => ("feedback-replay", 184),
+            Self::Stop => ("stop-replay", 60),
+            Self::Timings => ("timings", 680),
+        }
+    }
+}
+
+pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
+    let scenario = Scenario::choose();
+    let (folder, last) = scenario.config();
+    let narrow = matches!(scenario, Scenario::Narrow | Scenario::EditorSmall);
+    if narrow {
+        options.viewport = options.viewport.with_inner_size([940., 620.]);
+    }
+    eframe::run_native(
+        "RustLab UI replay",
+        options,
+        Box::new(move |cc| {
+            let ctx = &cc.egui_ctx;
+            rustlab_editor::prepare_highlighting(ctx);
+            setup(ctx);
+            window::appearance(
+                ctx,
+                #[cfg(windows)]
+                cc,
+                palette(ctx),
+            );
+            if narrow {
+                ctx.set_zoom_factor(1.2);
+            }
+            let frames = PathBuf::from("target").join(folder);
+            fs::create_dir_all(&frames)?;
+            let run_id = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_micros();
+            let mut app = App::new(frames.join(format!("data-{run_id}")))?;
+            app.screenshot = None;
+            // These fixed-clock recordings exercise the offline fallback.
+            // Semantic scenarios wait for live analyzer responses.
+            if !matches!(scenario, Scenario::Semantic | Scenario::Strings) {
+                app.state.rust_analyzer = Some(false);
+            }
+            if scenario == Scenario::Zoom {
+                app.page = Page::Settings;
+            } else if scenario == Scenario::Strings {
+                assert!(app.state.analyzer_enabled());
+                app.load_lesson(0, Mode::Free)?;
+                let code = "fn main() {\n    let mut title = String::from(\"学习\");\n    let name = \"  RustLab  \";\n    title\n}\n";
+                app.work.files.insert(MAIN.into(), code.into());
+                app.work.dirty = true;
+                app.persist()?;
+                app.work.editor.jump(4, 10);
+            } else if scenario == Scenario::Semantic {
+                assert!(app.state.analyzer_enabled());
+                app.load_lesson(0, Mode::Free)?;
+                let model = r#"pub struct StudyTask {
+    pub title: String,
+    pub completed: bool,
+    private_id: usize,
+}
+impl StudyTask {
+    pub fn new(title: &str) -> Self {
+        Self { title: title.into(), completed: false, private_id: 1 }
+    }
+    /// 更新当前学习任务的标题。
+    pub fn rename_title(&mut self, title: &str) { self.title=title.to_owned(); }
+    pub fn toggle_done(&mut self) { self.completed = !self.completed; }
+    pub fn title_len(&self) -> usize { self.title.len() }
+    fn secret(&self) -> usize { self.private_id }
+}
+"#;
+                store::write_file(&app.work.dir, "src/task.rs", model)?;
+                app.work.files.insert("src/task.rs".into(), model.into());
+                let code = "mod task;\nuse task::StudyTask;\n\nfn main() {\n    let mut lesson = StudyTask::new(\"所有权与借用\");\n    lesson\n}\n";
+                app.work.files.insert(MAIN.into(), code.to_owned());
+                app.work.dirty = true;
+                app.persist()?;
+                app.work.editor.jump(6, 11);
+            } else if scenario == Scenario::Autocomplete {
+                app.load_lesson(0, Mode::Free)?;
+                let code = "fn main() {\n    let task_title = \"学习 Rust\";\n    let task_count = 3;\n    let task_done = false;\n\n    \n}\n";
+                app.work.files.insert(MAIN.into(), code.into());
+                app.work.dirty = true;
+                app.work.editor.jump(6, 5);
+            } else if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
+                if narrow {
+                    app.state.light = true;
+                    app.state.accent = "ice".into();
+                }
+                app.load_lesson(24, Mode::Sample)?;
+                app.work.editor.jump(1, 1);
+            } else if scenario == Scenario::Feedback {
+                app.state.offline = true;
+                app.load_lesson(24, Mode::Sample)?;
+            } else if scenario == Scenario::Stop {
+                app.state.offline = true;
+                app.state.accent = Accent::Rust.key().into();
+                app.load_lesson(0, Mode::Free)?;
+                let code = "fn main() {\n    println!(\"任务运行中\");\n    std::thread::sleep(std::time::Duration::from_secs(5));\n}\n";
+                app.work.files.insert(MAIN.into(), code.into());
+                app.work.dirty = true;
+            } else if scenario == Scenario::Lab {
+                app.page = Page::Lab;
+                app.topic = 1;
+            }
+            Ok(Box::new(Replay {
+                app,
+                frames,
+                scenario,
+                last,
+                target: None,
+                intervals: Vec::new(),
+                last_frame: None,
+                step: 0,
+                waiting_frames: 0,
+                logged: None,
+                started: Instant::now(),
+            }))
+        }),
+    )
+}
+
+struct Replay {
+    started: Instant,
+    app: App,
+    frames: PathBuf,
+    scenario: Scenario,
+    target: Option<Pos2>,
+    last_frame: Option<Instant>,
+    intervals: Vec<(u32, Page, Duration, Duration)>,
+    last: u32,
+    step: u32,
+    waiting_frames: u32,
+    logged: Option<Page>,
+}
+
+impl eframe::App for Replay {
+    fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
+        raw.events.retain(|e| matches!(e, Event::Screenshot { .. }));
+        if self.scenario != Scenario::Timings {
+            raw.time = Some(1. + f64::from(self.step + self.waiting_frames) / 40.);
+            raw.predicted_dt = 1. / 40.;
+        }
+        raw.focused = true;
+        raw.modifiers = Modifiers::NONE;
+        let mut key = |mut modifiers: Modifiers, key| {
+            // winit reports both flags for Ctrl on Windows. TextEdit uses
+            // command for Ctrl+A while native shortcuts consume ctrl.
+            modifiers.command = modifiers.ctrl;
+            raw.modifiers = modifiers;
+            for pressed in [true, false] {
+                raw.events.push(Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                });
+            }
+        };
+        if self.scenario == Scenario::Strings {
+            match self.step {
+                8 | 152 => raw.events.push(Event::Text(".".into())),
+                52 => key(Modifiers::NONE, Key::ArrowUp),
+                64 => key(Modifiers::NONE, Key::ArrowDown),
+                76 => raw.events.push(Event::Text("p".into())),
+                82 => raw.events.push(Event::Text("u".into())),
+                88 => raw.events.push(Event::Text("s".into())),
+                94 => raw.events.push(Event::Text("h".into())),
+                100 => raw.events.push(Event::Text("_".into())),
+                112 => key(Modifiers::NONE, Key::Tab),
+                121 => raw.events.push(Event::Text("\" Rust\"".into())),
+                129 => raw.events.push(Event::Text(")".into())),
+                132 | 219 => raw.events.push(Event::Text(";".into())),
+                137 | 211 => key(Modifiers::NONE, Key::Enter),
+                144 => raw.events.push(Event::Text("let _ = name".into())),
+                178 => raw.events.push(Event::Text("t".into())),
+                184 => raw.events.push(Event::Text("r".into())),
+                190 => raw.events.push(Event::Text("i".into())),
+                196 => raw.events.push(Event::Text("m".into())),
+                _ => {}
+            }
+            return;
+        }
+        if self.scenario == Scenario::Semantic {
+            match self.step {
+                8 | 124 => raw.events.push(Event::Text(".".into())),
+                44 => raw.events.push(Event::Text("r".into())),
+                52 => raw.events.push(Event::Text("e".into())),
+                72 => key(Modifiers::NONE, Key::Enter),
+                89 => raw.events.push(Event::Text("\"生命周期\"".into())),
+                97 => raw.events.push(Event::Text(")".into())),
+                100 => raw.events.push(Event::Text(";".into())),
+                104 => key(Modifiers::NONE, Key::Enter),
+                110 => raw.events.push(Event::Text("lesson".into())),
+                136 => raw.events.push(Event::Text("t".into())),
+                142 => raw.events.push(Event::Text("i".into())),
+                154 => key(Modifiers::NONE, Key::ArrowDown),
+                170 => key(Modifiers::NONE, Key::Tab),
+                179 => raw.events.push(Event::Text(";".into())),
+                _ => {}
+            }
+            return;
+        }
+        if self.scenario == Scenario::Autocomplete {
+            // No manual completion command and no language server.
+            let text = match self.step {
+                8 => "p",
+                17 => "r",
+                25 => "i",
+                77 => "\"",
+                81 => "任务数 {}",
+                87 => "\"",
+                91 => ", ",
+                101 => "t",
+                110 => "a",
+                118 => "s",
+                124 => "k",
+                129 => "_",
+                182 => ")",
+                190 => ";",
+                40 | 146 => {
+                    key(Modifiers::NONE, Key::ArrowDown);
+                    return;
+                }
+                66 => {
+                    key(Modifiers::NONE, Key::Enter);
+                    return;
+                }
+                162 => {
+                    key(Modifiers::NONE, Key::Tab);
+                    return;
+                }
+                _ => return,
+            };
+            raw.events.push(Event::Text(text.into()));
+            return;
+        }
+        if matches!(self.scenario, Scenario::Editor | Scenario::EditorSmall) {
+            match self.step {
+                8 => key(Modifiers::CTRL | Modifiers::SHIFT, Key::OpenBracket),
+                26 => key(Modifiers::CTRL, Key::H),
+                32 => raw.events.push(Event::Text("title".into())),
+                66 => raw.events.push(Event::Text("task_title".into())),
+                103 | 149 | 231 | 290 => key(Modifiers::NONE, Key::Escape),
+                117 => key(Modifiers::CTRL | Modifiers::SHIFT, Key::D),
+                163 | 241 => key(Modifiers::CTRL, Key::Z),
+                174 => self.app.work.editor.jump(6, 11),
+                183 | 196 | 207 => key(Modifiers::CTRL, Key::D),
+                220 => raw.events.push(Event::Text("name".into())),
+                248 => key(Modifiers::NONE, Key::Escape),
+                258 => self.app.work.editor.jump(7, 23),
+                268 => key(Modifiers::CTRL | Modifiers::SHIFT, Key::Space),
+                298 => self.app.work.editor.jump(6, 13),
+                305 => key(Modifiers::NONE, Key::F2),
+                331 => key(Modifiers::NONE, Key::Escape),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
+        if self.scenario == Scenario::Zoom {
+            match self.step {
+                8..=42 => {
+                    let track = ctx
+                        .data(|d| d.get_temp::<Rect>(Id::new("replay-slider")))
+                        .expect("zoom slider");
+                    let t = match self.step {
+                        8..=16 => 0.44 + 0.54 * (self.step - 8) as f32 / 8.,
+                        17..=29 => 0.98 - 0.96 * (self.step - 16) as f32 / 13.,
+                        _ => 0.02 + 0.96 * (self.step.min(41) - 29) as f32 / 12.,
+                    };
+                    let pos = track.left_center().lerp(track.right_center(), t);
+                    raw.events.push(Event::PointerMoved(pos));
+                    if matches!(self.step, 8 | 42) {
+                        raw.events.push(Event::PointerButton {
+                            button: PointerButton::Primary,
+                            pos,
+                            pressed: self.step == 8,
+                            modifiers: Modifiers::NONE,
+                        });
+                    }
+                }
+                43 => raw.events.push(Event::PointerGone),
+                67 => key(Modifiers::CTRL, Key::Num0),
+                _ => {}
+            }
+            return;
+        }
+        if self.scenario == Scenario::Lab {
+            match self.step {
+                16 | 56 => key(Modifiers::NONE, Key::ArrowRight),
+                94 | 124 => key(Modifiers::NONE, Key::ArrowLeft),
+                _ => {}
+            }
+            return;
+        }
+        if self.scenario == Scenario::Stop {
+            if self.step == 3 {
+                key(Modifiers::CTRL, Key::Enter);
+            } else {
+                self.click_target(raw);
+            }
+            return;
+        }
+        if self.scenario == Scenario::Feedback {
+            match self.step {
+                8 => key(Modifiers::CTRL, Key::Enter),
+                81 => self.app.work.editor.jump(1, 1),
+                85 => key(Modifiers::CTRL, Key::A),
+                88 => raw
+                    .events
+                    .push(Event::Paste(self.app.lesson().solution.clone())),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
+        if self.scenario == Scenario::Appearance {
+            match self.step {
+                18 => key(Modifiers::CTRL | Modifiers::SHIFT, Key::P),
+                32 => raw.events.push(Event::Text("外观".into())),
+                46 => key(Modifiers::NONE, Key::Enter),
+                155 => key(Modifiers::CTRL, Key::K),
+                172 => raw.events.push(Event::Text("03-05".into())),
+                185 => key(Modifiers::NONE, Key::Enter),
+                214 | 272 => key(Modifiers::CTRL, Key::J),
+                234 | 254 => key(Modifiers::CTRL, Key::B),
+                287 | 305 => key(Modifiers::ALT, Key::ArrowLeft),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
+        match self.step % 227 {
+            8 => raw.events.push(Event::PointerMoved(pos2(1060., 160.))),
+            21 => raw.events.push(Event::PointerGone),
+            27 => key(Modifiers::CTRL, Key::K),
+            44 => raw.events.push(Event::Text("03-05".into())),
+            57 => key(Modifiers::NONE, Key::Enter),
+            78 | 96 => key(Modifiers::CTRL, Key::B),
+            114 | 128 => key(Modifiers::CTRL, Key::J),
+            147 => key(Modifiers::NONE, Key::F1),
+            168 => key(Modifiers::NONE, Key::Escape),
+            182 | 201 => key(Modifiers::ALT, Key::ArrowLeft),
+            _ => {}
+        }
+    }
+
+    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        let started = Instant::now();
+        let mut finished = false;
+        ctx.input(|input| {
+            for event in &input.events {
+                if let Event::Screenshot {
+                    user_data, image, ..
+                } = event
+                    && let Some(num) = user_data
+                        .data
+                        .as_ref()
+                        .and_then(|v| v.downcast_ref::<u32>())
+                {
+                    let rgba: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
+                    image::save_buffer(
+                        self.frames.join(format!("frame-{num:03}.png")),
+                        &rgba,
+                        image.width() as u32,
+                        image.height() as u32,
+                        image::ColorType::Rgba8,
+                    )
+                    .expect("save replay frame");
+                    finished |= *num == self.last;
+                }
+            }
+        });
+        self.app.update(ctx, frame);
+        if matches!(self.scenario, Scenario::Semantic | Scenario::Strings) {
+            let ed = &self.app.work.editor;
+            let names = ed.semantic_candidates().collect::<Vec<_>>();
+            let source = &self.app.work.files[MAIN];
+            use Scenario::{Semantic, Strings};
+            let waiting = match (self.scenario, self.step) {
+                (Semantic, 14 | 132) => !ed.analyzer_ready() || !names.contains(&"rename_title"),
+                (Semantic, 64) => !names.contains(&"rename_title"),
+                (Semantic, 150) => !names.contains(&"title_len"),
+                (Strings, 28) => !ed.analyzer_ready() || !names.contains(&"as_str"),
+                (Strings, 106) => !names.contains(&"push_str"),
+                (Strings, 161) => !names.contains(&"len"),
+                (Strings, 204) => !names.contains(&"trim"),
+                _ => false,
+            };
+            if waiting {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(55),
+                    "step {} {:?} {} {}",
+                    self.step,
+                    names,
+                    ed.status(),
+                    source
+                );
+                // Let the editor's debounce and retry timers keep advancing.
+                self.waiting_frames += 1;
+                ctx.request_repaint_after(Duration::from_millis(20));
+                return;
+            }
+            match (self.scenario, self.step) {
+                (Strings, 39 | 169) => {
+                    let owned = self.step == 39;
+                    for method in ["len", "chars", "trim", "to_uppercase"] {
+                        assert!(names.contains(&method), "missing {method} in {names:?}");
+                    }
+                    assert_eq!(names.contains(&"push_str"), owned);
+                    assert_eq!(names.contains(&"push"), owned);
+                    assert!(names.len() > 48);
+                    println!(
+                        "step {} · {} methods · {:?}",
+                        self.step,
+                        names.len(),
+                        &names[..7]
+                    );
+                }
+                (Strings, 110) => assert_eq!(names.first(), Some(&"push_str")),
+                (Strings, 118) => assert!(source.contains("title.push_str()"), "{source}"),
+                (Strings, 135) => {
+                    assert!(source.contains("title.push_str(\" Rust\");"), "{source}")
+                }
+                (Strings, 225) => assert!(source.contains("let _ = name.trim();"), "{source}"),
+                (Semantic, 30) => {
+                    for expected in [
+                        "title",
+                        "completed",
+                        "toggle_done",
+                        "title_len",
+                        "rename_title",
+                    ] {
+                        assert!(names.contains(&expected), "missing {expected} in {names:?}");
+                    }
+                    for other in ["private_id", "secret", "push_str", "len", "println!"] {
+                        assert!(!names.contains(&other));
+                    }
+                }
+                (Semantic, 80) => assert!(source.contains("lesson.rename_title()"), "{source}"),
+                (Semantic, 103) => assert!(
+                    source.contains("lesson.rename_title(\"生命周期\");"),
+                    "{source}"
+                ),
+                (Semantic, 186) => assert!(source.contains("lesson.title_len();"), "{source}"),
+                _ => {}
+            }
+        }
+        if self.scenario == Scenario::Autocomplete {
+            let source = &self.app.work.files[MAIN];
+            match self.step {
+                37 => assert!(source.contains("    pri\n")),
+                71 => assert!(source.contains("println!()"), "{source}"),
+                200 => assert!(
+                    source.contains("println!(\"任务数 {}\", task_count);"),
+                    "{source}"
+                ),
+                _ => {}
+            }
+        }
+        if self.scenario == Scenario::Timings {
+            match self.step % 227 {
+                45 => assert_eq!(self.app.page, Page::Course),
+                78 => assert_eq!(self.app.page, Page::Learn),
+                225 => assert_eq!(self.app.page, Page::Home),
+                _ => {}
+            }
+            if let Some(previous) = self.last_frame.replace(started) {
+                self.intervals.push((
+                    self.step,
+                    self.app.page,
+                    started - previous,
+                    started.elapsed(),
+                ));
+            }
+            if self.step == self.last {
+                self.save_timings();
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            } else if self.step < self.last {
+                ctx.request_repaint();
+            }
+            self.step += 1;
+            return;
+        }
+        if matches!(
+            self.scenario,
+            Scenario::Feedback
+                | Scenario::Appearance
+                | Scenario::Stop
+                | Scenario::Editor
+                | Scenario::EditorSmall
+        ) {
+            self.find_target(ctx);
+        }
+        if matches!(self.scenario, Scenario::Editor | Scenario::EditorSmall) {
+            let code = &self.app.work.files[MAIN];
+            match self.step {
+                21 => assert!(self.app.work.editor.is_folded(1)),
+                52 => assert_eq!(self.app.work.editor.selection(), "title"),
+                99 => {
+                    assert!(
+                        code.contains("task_title") && !code.contains("is_valid_task_title"),
+                        "{code}"
+                    );
+                    assert_eq!(self.app.work.editor.location().0, 1);
+                }
+                130 => assert!(self.app.comparison.is_some()),
+                169 => assert_eq!(code, &self.app.lesson().example),
+                217 => assert_eq!(self.app.work.editor.cursor_count(), 3),
+                226 => assert!(
+                    code.contains("let name") && code.contains("is_valid_title(name)"),
+                    "{code}"
+                ),
+                251 => assert_eq!(code, &self.app.lesson().example),
+                _ => {}
+            }
+        }
+        if self.scenario == Scenario::Stop {
+            if self.app.run.job.is_some()
+                && ((self.step == 8 && !self.app.run.log.contains("任务运行中")) || self.step == 26)
+            {
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            if self.step == 12 {
+                assert!(
+                    self.app.run.log.contains("任务运行中"),
+                    "{}",
+                    self.app.run.log
+                );
+            }
+            if self.step == 48 {
+                assert!(self.app.run.cancelled);
+                assert_eq!(self.app.notice_kind, NoticeKind::Stopped);
+                assert_eq!(self.app.notice, "操作已停止");
+            }
+        }
+        if self.scenario == Scenario::Feedback {
+            // Wait for real Cargo results without writing hundreds of identical frames.
+            if matches!(self.step, 20 | 124) && self.app.run.job.is_some() {
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            match self.step {
+                28 => assert!(
+                    self.app.run.diagnostics.iter().any(|d| d.code == "E0382"),
+                    "{}",
+                    self.app.run.log
+                ),
+                50 => assert_eq!(
+                    self.app.work.editor.location().0,
+                    self.app.run.diagnostics[0].line
+                ),
+                80 => assert_eq!(self.app.mode, Mode::Task),
+                103 => assert_eq!(self.app.work.files[MAIN], self.app.lesson().solution),
+                155 => {
+                    assert!(self.app.prog(24).passed, "{}", self.app.run.log);
+                    assert_eq!(self.app.run.result, Some(true));
+                    assert!(self.app.completion.is_some());
+                }
+                _ => {}
+            }
+        }
+        if self.scenario == Scenario::Appearance {
+            self.check_appearance();
+        }
+        if self.scenario == Scenario::Zoom {
+            match self.step {
+                8..=41 => {
+                    assert_eq!(ctx.zoom_factor(), 1.);
+                    assert!(self.app.zoom_preview.is_some());
+                    if matches!(self.step, 16 | 29 | 41) {
+                        assert_eq!(
+                            self.app.zoom_preview,
+                            Some(if self.step == 29 { 85 } else { 120 })
+                        );
+                    }
+                }
+                45..=66 => assert_eq!(ctx.zoom_factor(), 1.2),
+                70..=88 => assert_eq!(ctx.zoom_factor(), 1.),
+                _ => {}
+            }
+        }
+        if self.logged != Some(self.app.page) {
+            println!("frame {}  {:?}", self.step, self.app.page);
+            self.logged = Some(self.app.page);
+        }
+        if self.step <= self.last {
+            ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::new(self.step)));
+        }
+        self.step += 1;
+        if finished || self.step > self.last + 15 {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        } else {
+            ctx.request_repaint();
+        }
+    }
+}
+
+// Use the last painted control positions instead of fixed logical or desktop coordinates.
+fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
+    let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
+        &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if scenario == Scenario::Feedback {
+        &[(32, "src/main.rs:"), (57, "进入练习"), (109, "提交验收")]
+    } else if scenario == Scenario::Stop {
+        &[(15, "停止")]
+    } else {
+        &[
+            (70, "Rust 橙"),
+            (95, "浅色"),
+            (124, "右侧"),
+            (328, "冰蓝"),
+            (351, "深色"),
+            (372, "学习首页"),
+        ]
+    };
+    for &(first, text) in events {
+        if (first..=first + 7).contains(&frame) {
+            return Some((text, frame - first));
+        }
+    }
+    None
+}
+
+impl Replay {
+    fn click_target(&self, raw: &mut RawInput) {
+        if let Some((label, offset)) = target(self.scenario, self.step) {
+            let pos = self
+                .target
+                .unwrap_or_else(|| panic!("missing {label} on {:?}", self.app.page));
+            raw.events.push(Event::PointerMoved(pos));
+            if offset == 4 || offset == 6 {
+                raw.events.push(Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: offset == 4,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            if offset == 7 {
+                raw.events.push(Event::PointerGone);
+            }
+        }
+    }
+    fn find_target(&mut self, ctx: &Context) {
+        if let Some((label, 0)) = target(self.scenario, self.step + 1) {
+            self.target = ctx.graphics(|g| {
+                g.get(LayerId::background())?
+                    .all_entries()
+                    .find_map(|item| {
+                        if let Shape::Text(text) = &item.shape
+                            && text.galley.text().trim().starts_with(label)
+                            && item
+                                .clip_rect
+                                .contains(text.visual_bounding_rect().center())
+                        {
+                            Some(text.visual_bounding_rect().center())
+                        } else {
+                            None
+                        }
+                    })
+            });
+        }
+    }
+    fn check_appearance(&self) {
+        match self.step {
+            38 => assert_eq!(self.app.dialog, Some(Dialog::Commands)),
+            66 => assert_eq!(self.app.page, Page::Settings),
+            90 => assert_eq!(self.app.colors().hue, Accent::Rust),
+            119 => assert!(self.app.colors().light),
+            145 => assert!(self.app.state.layout.guide_right),
+            207 => {
+                assert_eq!(self.app.page, Page::Learn);
+                assert_eq!(self.app.state.current, 24);
+            }
+            325 => assert_eq!(self.app.page, Page::Settings),
+            398 => {
+                assert_eq!(self.app.page, Page::Home);
+                assert_eq!(self.app.colors(), Palette::new(false, Accent::Ice));
+            }
+            _ => {}
+        }
+    }
+
+    fn save_timings(&self) {
+        use std::fmt::Write;
+        let mut csv = String::from("frame,page,interval_ms,update_ms\n");
+        for (step, page, interval, update) in &self.intervals {
+            writeln!(
+                csv,
+                "{step},{page:?},{:.4},{:.4}",
+                interval.as_secs_f64() * 1000.,
+                update.as_secs_f64() * 1000.
+            )
+            .unwrap();
+        }
+        fs::write(self.frames.join("frame-times.csv"), csv).expect("write timing report");
+    }
+}

@@ -1,0 +1,54 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param(
+    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','stop','normal','zoom','lab','narrow')]
+    [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','stop','normal','zoom','lab','narrow')
+)
+
+$ErrorActionPreference = 'Stop'
+Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
+try {
+    mise exec -- cargo build --release --locked --features ui-replay -p rustlab-app --target-dir target
+    if ($LASTEXITCODE -ne 0) { throw '回放版本构建失败' }
+    $client = (Resolve-Path -LiteralPath 'target/release/rustlab-app.exe').Path
+    $counts = @{strings=231; semantic=191; autocomplete=208; editor=339; 'editor-small'=339; appearance=405; feedback=185; stop=61; normal=227; zoom=89; lab=155; narrow=227}
+    foreach ($name in $Scene) {
+        $folder = switch ($name) {
+            'normal' {'replay'}
+            'narrow' {'narrow'}
+            'timings' {'timings'}
+            default {"$name-replay"}
+        }
+        $dir = Join-Path $PWD "target/$folder"
+        $log = Join-Path $PWD "target/$name-error.log"
+        $arguments = if ($name -eq 'normal') {'--replay'} else {"--replay --$name"}
+        $start = Get-Date
+        $instance = Start-Process -FilePath $client -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardError $log
+        if (!$instance.WaitForExit(360000)) { throw "回放超时 $name，测试进程号 $($instance.Id)" }
+        if ($instance.ExitCode -ne 0) {
+            Get-Content -LiteralPath $log -Tail 16
+            throw "回放失败 $name，退出码 $($instance.ExitCode)"
+        }
+        if ($name -eq 'timings') {
+            $csv = Get-Item -LiteralPath (Join-Path $dir 'frame-times.csv')
+            $rows = @(Import-Csv -LiteralPath $csv.FullName)
+            if ($csv.LastWriteTime -lt $start -or $rows.Count -ne 680) { throw '帧计时记录不完整' }
+            foreach ($field in 'interval_ms','update_ms') {
+                $series = @($rows | ForEach-Object { [double]$_.$field } | Sort-Object)
+                $p95 = $series[[int][math]::Ceiling($series.Count*0.95)-1]
+                $p99 = $series[[int][math]::Ceiling($series.Count*0.99)-1]
+                $slow = @($series | Where-Object { $_ -gt (1000/60) }).Count
+                Write-Output "$field   P95 $p95   P99 $p99   Max $($series[-1])   超过 16.67 ms 共 $slow / $($rows.Count)"
+            }
+        } else {
+            $count = $counts[$name]
+            for ($i=0; $i -lt $count; $i++) {
+                $file = Get-Item -LiteralPath (Join-Path $dir ('frame-{0:D3}.png' -f $i))
+                if ($file.LastWriteTime -lt $start -or $file.Length -eq 0) { throw "缺少有效回放帧 $($file.FullName)" }
+            }
+            Write-Output "$name   $count 帧   $dir"
+        }
+    }
+} finally {
+    Pop-Location
+}

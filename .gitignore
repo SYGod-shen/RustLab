@@ -1,0 +1,13 @@
+/target/
+/dist/
+/.local/
+/.idea/
+/.vs/
+/.codex/
+/.env
+/.env.local
+/mise.local.toml
+/.mise.local.toml
+*.log
+*.db*
+*.pdb

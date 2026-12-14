@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/rustlab-app", "crates/rustlab-storage", "crates/rustlab-course", "crates/rustlab-ui", "crates/rustlab-visual", "crates/rustlab-editor", "crates/rustlab-runner"]
+default-members = ["crates/rustlab-app"]
+
+[workspace.dependencies]
+egui = "0.31.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
