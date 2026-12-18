@@ -5,12 +5,13 @@ use egui::{
 use rustlab_ui::{blend, palette, primary, smooth, tab};
 
 mod borrowing;
+mod collections;
 mod lesson;
 mod ownership;
 use lesson::Lesson;
 
 enum Topic {
-    Memory(&'static str, [Step; 3]),
+    Memory(&'static str, &'static [Step; 3]),
     Lesson(&'static Lesson),
 }
 
@@ -51,7 +52,7 @@ type Step = (
 const TOPICS: &[Topic] = &[
     Topic::Memory(
         "栈与堆",
-        [
+        &[
             (
                 "let n = 4_u32;",
                 "整数值可以直接保存在局部变量中。",
@@ -77,7 +78,7 @@ const TOPICS: &[Topic] = &[
     ),
     Topic::Memory(
         "移动",
-        [
+        &[
             (
                 ownership::MOVE[0],
                 "变量 a 拥有字符串，离开作用域时负责释放它。",
@@ -103,7 +104,7 @@ const TOPICS: &[Topic] = &[
     ),
     Topic::Memory(
         "复制与克隆",
-        [
+        &[
             (
                 "let x = 4; let y = x;",
                 "整数实现了 Copy。赋值后 x 和 y 都可以继续使用。",
@@ -129,7 +130,7 @@ const TOPICS: &[Topic] = &[
     ),
     Topic::Memory(
         "借用",
-        [
+        &[
             (
                 "let mut s = String::from(\"Hi\");",
                 "s 拥有字符串，并允许修改。",
@@ -156,7 +157,7 @@ const TOPICS: &[Topic] = &[
     Topic::Lesson(&lesson::LIFETIME),
     Topic::Memory(
         "释放",
-        [
+        &[
             (
                 "{ let s = String::from(\"Hi\");",
                 "创建局部字符串，s 负责管理其缓冲区。",
@@ -182,7 +183,7 @@ const TOPICS: &[Topic] = &[
     ),
     Topic::Memory(
         "Rc",
-        [
+        &[
             (
                 "let a = std::rc::Rc::new(4);",
                 "Rc 允许单线程中多个所有者共享一份数据。",
@@ -206,6 +207,9 @@ const TOPICS: &[Topic] = &[
             ),
         ],
     ),
+    Topic::Lesson(&collections::VECTOR),
+    Topic::Lesson(&collections::MAP),
+    Topic::Lesson(&collections::ITERATOR),
 ];
 
 const STEP_SECONDS: f64 = 3.2;
@@ -625,7 +629,7 @@ mod tests {
             let Topic::Memory(_, topic) = item else {
                 continue;
             };
-            for &(code, explanation, left, right, links) in topic {
+            for &(code, explanation, left, right, links) in *topic {
                 assert!(!code.is_empty() && !explanation.is_empty());
                 for (node, target) in left.iter().zip(links) {
                     if target >= 0 {

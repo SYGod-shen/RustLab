@@ -4,15 +4,15 @@ use rustlab_ui::{caption, palette};
 pub(super) struct Lesson {
     pub title: &'static str,
     pub course: (u8, u8),
-    question: &'static str,
-    lines: &'static [&'static str],
-    tracks: [&'static str; 3],
+    pub question: &'static str,
+    pub lines: &'static [&'static str],
+    pub tracks: [&'static str; 3],
     pub frames: &'static [Frame],
-    output: &'static str,
+    pub output: &'static str,
 }
 
 // One-based source line and three snapshots at each teaching checkpoint.
-pub(super) struct Frame(usize, [&'static str; 3], &'static str);
+pub(super) struct Frame(pub usize, pub [&'static str; 3], pub &'static str);
 
 impl Lesson {
     pub fn show(&self, ui: &mut Ui, step: usize) {
