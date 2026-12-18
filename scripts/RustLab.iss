@@ -40,6 +40,9 @@ Source: "{#AppFile}"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{userprograms}\RustLab"; Filename: "{app}\RustLab.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\RustLab"; Filename: "{app}\RustLab.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\RustLab\Setup"; ValueType: string; ValueName: "InstalledHash"; ValueData: "{#AppHash}"; Flags: uninsdeletevalue uninsdeletekeyifempty
+
 [Run]
 Filename: "{app}\RustLab.exe"; Description: "启动 RustLab"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent unchecked
 
@@ -83,7 +86,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Target, OldDir, DefaultExe, Hash: String;
+  Target, OldDir, DefaultExe, Hash, InstalledHash: String;
 begin
   Target := ExpandConstant('{app}\RustLab.exe');
   DefaultExe := ExpandConstant('{localappdata}\Programs\RustLab\RustLab.exe');
@@ -103,7 +106,9 @@ begin
     Hash := GetSHA256OfFile(Target);
     if (CompareText(Hash, '{#AppHash}') <> 0) and
        not ((CompareText(Target, DefaultExe) = 0) and (CompareText(Hash, OldHash) = 0)) and
-       not RegKeyExists(HKCU, UninstallKey) then exit;
+       not (RegKeyExists(HKCU, UninstallKey) and
+            RegQueryStringValue(HKCU, 'Software\RustLab\Setup', 'InstalledHash', InstalledHash) and
+            (CompareText(Hash, InstalledHash) = 0)) then exit;
   end;
   Result := '';
 end;

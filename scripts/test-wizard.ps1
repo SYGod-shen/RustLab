@@ -6,7 +6,6 @@ if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Dispos
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class WizardControls {
@@ -56,6 +55,8 @@ while ([DateTime]::UtcNow -lt $deadline -and !$loader.HasExited) {
         if (!$wizard) { continue }
     }
     $controls = [WizardControls]::Read($wizard.ProcessId)
+    $visible = $controls.Keys -join ' | '
+    if ($visible -ne $lastVisible) { Write-Output "Visible controls: $visible"; $lastVisible = $visible }
     $button = $controls.Keys | Where-Object { $_ -match '^(下一步|安装\(&I\)|完成\(&F\))' } | Select-Object -First 1
     if (!$button) { continue }
     $page = switch -Regex ($button) {

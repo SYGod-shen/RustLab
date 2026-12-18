@@ -49,21 +49,8 @@ try {
         $scratch = Join-Path $env:RUNNER_TEMP "rustlab-$([guid]::NewGuid())"
         Expand-Archive -LiteralPath $zip -DestinationPath $scratch
         $installer = Join-Path $scratch 'RustLab/install.ps1'
-        & $installer
         $built = (Get-FileHash -LiteralPath $files['RustLab/RustLab.exe']).Hash
-        if ((Get-FileHash -LiteralPath $exe).Hash -ne $built) {
-            throw 'Installed binary differs from the release build.'
-        }
         $shell = New-Object -ComObject WScript.Shell
-        if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne $exe) {
-            throw 'The Start menu shortcut does not point to the installed binary.'
-        }
-        & $installer -Uninstall
-        if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $link)) {
-            throw 'Uninstall left the binary or shortcut behind.'
-        }
-        Write-Output 'Verified per-user installation and uninstall.'
-
         $setup = (Resolve-Path -LiteralPath 'dist/RustLab-0.4.0-Setup-x64.exe').Path
         $checksum = (Get-Content -LiteralPath "$setup.sha256" -Raw).Split(' ')[0]
         if ((Get-FileHash -LiteralPath $setup).Hash -ne $checksum) { throw 'Invalid Setup checksum.' }
@@ -93,6 +80,7 @@ try {
                 throw 'Uninstall did not remove program entries.'
             }
         }
+        if (Test-Path (Split-Path $exe)) { throw 'Expected a clean installation directory.' }
         & "$PSScriptRoot/test-wizard.ps1" -Setup $setup
         Assert-Installed $exe
         if (Test-Path $desktop) { throw 'Desktop shortcut should be opt-in.' }
@@ -115,12 +103,27 @@ try {
             Invoke-Silent (Get-ItemProperty $reg).UninstallString.Trim('"') -ExpectFailure
         } finally { $locked.Dispose() }
         Assert-Installed $customExe
+        Invoke-Silent $setup $customArgs
+        Assert-Installed $customExe
         Uninstall-Setup $customExe
         if ((Get-Content -LiteralPath $document) -ne 'keep') { throw 'User file lost.' }
         Set-Content -LiteralPath $customExe -Value 'unrelated'
         Invoke-Silent $setup $customArgs -ExpectFailure
         if ((Get-Content -LiteralPath $customExe) -ne 'unrelated') { throw 'Overwrote unrelated file.' }
         Write-Output 'Verified custom directory, desktop shortcut, locked file and conflict handling.'
+
+        & $installer
+        if ((Get-FileHash -LiteralPath $exe).Hash -ne $built) {
+            throw 'Installed binary differs from the release build.'
+        }
+        if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne $exe) {
+            throw 'The Start menu shortcut does not point to the installed binary.'
+        }
+        & $installer -Uninstall
+        if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $link)) {
+            throw 'Uninstall left the binary or shortcut behind.'
+        }
+        Write-Output 'Verified per-user installation and uninstall.'
 
         # Exercise an in-place upgrade separately from the clean-install check.
         $profileDir = Join-Path $env:LOCALAPPDATA 'RustLab'
