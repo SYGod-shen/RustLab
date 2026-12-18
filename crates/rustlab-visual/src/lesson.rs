@@ -54,6 +54,13 @@ impl Lesson {
                     });
             });
         ui.separator();
+        if ui.available_width() < 650. {
+            ui.horizontal_wrapped(|ui| {
+                for (track, value) in self.tracks.iter().zip(self.frames[step].1) {
+                    ui.colored_label(colors.accent, format!("{track} · {value}"));
+                }
+            });
+        }
         ui.label(note);
         super::code_lines(ui, self.lines, line - 1, false);
         if step + 1 == self.frames.len() {
@@ -111,6 +118,55 @@ pub(super) const LIFETIME: Lesson = Lesson {
     output: "Hi Hi",
 };
 
+pub(super) const RC: Lesson = Lesson {
+    title: "Rc",
+    course: (8, 3),
+    question: "留下一个 Weak，能让内部值一直存活吗？",
+    lines: &[
+        "use std::rc::Rc;",
+        "let a = Rc::new(4);",
+        "let b = Rc::clone(&a);",
+        "let w = Rc::downgrade(&b);",
+        r#"println!("{} {}", Rc::strong_count(&b), Rc::weak_count(&b));"#,
+        "drop(a);",
+        r#"println!("{}", Rc::strong_count(&b));"#,
+        "drop(b);",
+        r#"println!("{:?}", w.upgrade());"#,
+        "drop(w);",
+    ],
+    tracks: ["强引用", "弱指针", "内部值"],
+    frames: &[
+        Frame(2, ["1 · a", "0", "4"], "a 是唯一的强引用。"),
+        Frame(
+            3,
+            ["2 · a,b", "0", "4"],
+            "clone 只增加强引用计数，两个所有者指向同一个值。",
+        ),
+        Frame(
+            4,
+            ["2 · a,b", "1 · w", "4"],
+            "downgrade 创建弱指针，不增加强引用计数。",
+        ),
+        Frame(6, ["1 · b", "1 · w", "4"], "丢弃 a 后，b 仍拥有内部值。"),
+        Frame(
+            8,
+            ["0", "1 · w", "已销毁"],
+            "最后一个强引用消失，内部值被销毁。弱指针仍保留分配的控制信息。",
+        ),
+        Frame(
+            9,
+            ["0", "1 · w", "None"],
+            "upgrade 不能恢复已销毁的值，返回 None。",
+        ),
+        Frame(
+            10,
+            ["0", "0", "已释放"],
+            "最后一个弱指针也消失，分配的内存可以回收。",
+        ),
+    ],
+    output: "2 1 1 None",
+};
+
 #[cfg(test)]
 mod tests {
     use crate::{TOPICS, Topic};
@@ -134,6 +190,7 @@ mod tests {
             assert!(
                 std::process::Command::new("rustc")
                     .arg("--edition=2024")
+                    .arg("-Dwarnings")
                     .arg(src)
                     .arg("-o")
                     .arg(&exe)

@@ -182,37 +182,13 @@ const TOPICS: &[Topic] = &[
             ),
         ],
     ),
-    Topic::Memory(
-        "Rc",
-        &[
-            (
-                "let a = std::rc::Rc::new(4);",
-                "Rc 允许单线程中多个所有者共享一份数据。",
-                ["a  ·  Rc", ""],
-                ["4   强引用 1", ""],
-                [0, -1],
-            ),
-            (
-                "let b = std::rc::Rc::clone(&a);",
-                "克隆 Rc 只增加强引用计数，不复制内部的值。",
-                ["a  ·  Rc", "b  ·  Rc"],
-                ["4   强引用 2", ""],
-                [0, 0],
-            ),
-            (
-                "drop(a);",
-                "释放 a 后，b 仍持有一个强引用。最后一个强引用消失时内部值才会释放。",
-                ["a  ·  已失效", "b  ·  Rc"],
-                ["4   强引用 1", ""],
-                [-1, 0],
-            ),
-        ],
-    ),
+    Topic::Lesson(&lesson::RC),
     Topic::Lesson(&collections::VECTOR),
     Topic::Lesson(&collections::MAP),
     Topic::Lesson(&collections::ITERATOR),
     Topic::Lesson(&concurrency::THREADS),
     Topic::Lesson(&concurrency::MUTEX),
+    Topic::Lesson(&concurrency::FUTURE),
 ];
 
 const STEP_SECONDS: f64 = 3.2;

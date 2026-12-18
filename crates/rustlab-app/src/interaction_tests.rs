@@ -1423,3 +1423,35 @@ fn lifetime_lab_rewinds_and_opens_the_matching_course() -> Result<()> {
     assert_eq!(s.app.mode, Mode::Sample);
     close(s.app)
 }
+
+#[test]
+fn lab_topics_reset_and_reach_their_last_frame() -> Result<()> {
+    let mut s = Session::new("lab-topics")?;
+    s.size = vec2(1320., 1024.);
+    s.click("实验室");
+    s.wait(20);
+    for (title, course, count, output) in [
+        ("生命周期", (3, 9), 6, "Hi Hi"),
+        ("Vec", (4, 7), 6, "[1, 2]"),
+        ("HashMap", (4, 8), 6, "Some(1) Some(3) None"),
+        ("迭代器", (7, 3), 7, "Some(20) [40]"),
+        ("多线程", (8, 5), 7, "10"),
+        ("Mutex", (8, 7), 8, "2"),
+        ("Future", (9, 1), 8, "Ready(42)"),
+        ("Rc", (8, 3), 7, "2 1 1 None"),
+    ] {
+        s.click(title);
+        assert_eq!(s.app.step, 0, "{title}");
+        assert_eq!(rustlab_visual::course(s.app.topic), Some(course));
+        for _ in 1..count {
+            s.key(Modifiers::NONE, Key::ArrowRight);
+        }
+        s.wait(2);
+        s.center(&format!("预期输出 · {output}"));
+        s.key(Modifiers::NONE, Key::ArrowRight);
+        assert_eq!(s.app.step, count - 1);
+    }
+    s.click("栈与堆");
+    assert_eq!(s.app.step, 0);
+    close(s.app)
+}

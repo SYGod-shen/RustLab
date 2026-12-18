@@ -114,3 +114,74 @@ pub(super) const MUTEX: Lesson = Lesson {
     ],
     output: "2",
 };
+
+pub(super) const FUTURE: Lesson = Lesson {
+    title: "Future",
+    course: (9, 1),
+    question: "任务返回 Pending 后，谁通知执行器再次轮询？",
+    lines: &[
+        "use std::{sync::{Arc, mpsc}, task::*};",
+        "struct Task(mpsc::Sender<()>);",
+        "impl Wake for Task {",
+        "    fn wake(self: Arc<Self>) { self.0.send(()).unwrap(); }",
+        "}",
+        "let (tx, queue) = mpsc::channel();",
+        "let w = Waker::from(Arc::new(Task(tx)));",
+        "let cx = &mut Context::from_waker(&w);",
+        "let mut saved = None;",
+        "let f = std::future::poll_fn(|cx| {",
+        "    if saved.is_some() { return Poll::Ready(42); }",
+        "    saved = Some(cx.waker().clone());",
+        "    Poll::Pending",
+        "});",
+        "let mut f = std::pin::pin!(f);",
+        "assert_eq!(f.as_mut().poll(cx), Poll::Pending);",
+        "w.wake_by_ref();",
+        "queue.try_recv().unwrap();",
+        r#"println!("{:?}", f.as_mut().poll(cx));"#,
+    ],
+    tracks: ["执行器", "Future", "就绪队列"],
+    frames: &[
+        Frame(
+            6,
+            ["建队列", "未创建", "空"],
+            "这里用通道作单任务队列，一条空消息代表该任务可以再试一次。",
+        ),
+        Frame(
+            10,
+            ["准备", "未轮询", "空"],
+            "创建 Future 不会运行闭包。pin 固定它，便于通过可变引用轮询。",
+        ),
+        Frame(
+            16,
+            ["首次 poll", "执行中", "空"],
+            "第一次轮询把带有唤醒器的上下文交给 Future。",
+        ),
+        Frame(
+            12,
+            ["轮询中", "保存 waker", "空"],
+            "保存唤醒器。本例用是否已保存来区分首次和再次轮询。",
+        ),
+        Frame(
+            13,
+            ["收回控制", "Pending", "空"],
+            "暂时没有结果，执行器可以去做别的事。",
+        ),
+        Frame(
+            17,
+            ["收到通知", "待轮询", "1 条"],
+            "用同一个唤醒器模拟外部事件。wake 只发送通知，不直接计算结果。",
+        ),
+        Frame(
+            18,
+            ["取出任务", "待轮询", "空"],
+            "执行器从队列收到消息，决定再次 poll。一般情况下唤醒并不保证已经就绪。",
+        ),
+        Frame(
+            19,
+            ["再次 poll", "Ready(42)", "空"],
+            "闭包这次返回 Ready(42)。任务完成，不再轮询。",
+        ),
+    ],
+    output: "Ready(42)",
+};
