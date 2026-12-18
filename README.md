@@ -1,6 +1,6 @@
-# RustLab v0.3.3 · Windows Rust 学习工作台
+# RustLab v0.4.0 · Windows Rust 学习工作台
 
-[![Windows CI](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml/badge.svg?branch=main)](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml) · **[下载 Windows x64 安装包](https://github.com/SYGod-shen/RustLab/releases/latest/download/RustLab-windows-x64.zip)** · [版本说明](https://github.com/SYGod-shen/RustLab/releases/latest) · [SHA-256 校验文件](https://github.com/SYGod-shen/RustLab/releases/latest/download/RustLab-windows-x64.zip.sha256)
+[Windows x64 测试构建](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml?query=branch%3Adev%2Fv0.4) · 开发版，尚未正式发布
 
 中文桌面课程，共 12 个阶段 120 节，面向有其他语言编程经验的 Rust 初学者。课程从命令行任务清单起步，逐步学习所有权、集合、抽象、测试、并发、异步和后端开发，最后交付可在本机启动的 TaskFlow 服务。
 
@@ -16,23 +16,15 @@
 
 第一次体验可以从 **03-05「引用与借用」** 开始。先运行会触发 `E0382` 的示例，尝试借用字符串，再进入练习独立完成紧急任务识别。更多版本说明、原生回放和测试入口见[文档索引](docs/README.md)。
 
-## 使用发布包
+## 安装与升级
 
-在 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases) 下载 `RustLab-windows-x64.zip` 和同名的 `.sha256` 文件。下载页中的 `Source code` 是项目源码。在下载目录用 PowerShell 7 核对压缩包。
+在上方 Windows CI 中打开对应提交的成功运行，登录 GitHub 后从 **Artifacts** 下载 `RustLab-0.4.0-Setup-x64.exe` 和同名 `.sha256` 校验文件。旧版 Releases 中的 ZIP 仍对应原版本。程序未签名，Windows 可能提示未知发布者。请核对来源和运行摘要中的 SHA-256。可选用 PowerShell 的 `Get-FileHash .\RustLab-0.4.0-Setup-x64.exe` 查看本地哈希。
 
-```powershell
-$zip = '.\RustLab-windows-x64.zip'
-$expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Split(' ')[0]
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw '压缩包校验失败，请重新下载。' }
-```
+1. 保存练习并退出 RustLab。双击安装程序，按中文向导选择目录并安装。无需管理员权限，安装程序不会下载 Rust 工具链。
+2. 默认安装在 `%LOCALAPPDATA%\Programs\RustLab`。从官方 v0.3.3 脚本版升级时保留这个目录，向导会复用开始菜单入口。更换目录前请先卸载旧版本。若遇到同名文件或快捷方式冲突，请先确认原文件用途。
+3. 需要时勾选桌面快捷方式，在完成页可选择启动。以后从 Windows 设置的「应用 → 已安装的应用」卸载 RustLab。课程、笔记、源码和快照保留在 `%LOCALAPPDATA%\RustLab` 或 `RUSTLAB_HOME` 指定的位置。请勿用旧版脚本卸载向导安装的程序。
 
-解压后双击 `RustLab.exe` 即可打开。也可以在解压后的 RustLab 目录使用 PowerShell 7 为当前用户安装。
-
-```powershell
-pwsh -File .\install.ps1
-```
-
-安装脚本会把程序复制到当前用户的 Programs 目录并添加开始菜单快捷方式。运行 `pwsh -File .\install.ps1 -Uninstall` 可移除该程序及快捷方式，课程项目和学习记录将继续保留。程序未作代码签名。
+**便携使用**可下载同次构建的 `RustLab-windows-x64.zip`，解压后直接双击 `RustLab.exe`。ZIP 仍附带旧式 `install.ps1` 供脚本部署，避免与向导混装。
 
 阅读课程和查看图解不需要编译器。运行代码需要 Windows x64、Rust 2024 工具链、MSVC C++ Build Tools 和 Windows SDK。优先使用 mise，也能检测已有的独立 Rust 工具链。进入「环境与设置 → 环境与数据」点击「检测环境」可检查编译和链接，也可以从底栏的环境状态直接进入。使用系统中文字体，推荐安装微软雅黑。
 
@@ -149,6 +141,7 @@ mise install
 mise exec -- cargo run -p rustlab-app
 pwsh -File .\scripts\verify.ps1 -Courses -Analyzer
 pwsh -File .\scripts\package.ps1
+pwsh -File .\scripts\build-setup.ps1
 pwsh -File .\scripts\test-package.ps1
 ```
 
@@ -156,9 +149,9 @@ pwsh -File .\scripts\test-package.ps1
 
 推送到 `main` 或向 `main` 提交 Pull Request 时，[Windows CI](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml) 会在 Windows x64 环境里通过 mise 准备工具链，运行下方验证、打包，并测试当前用户安装、快捷方式和卸载。也可以在这个页面选择 **Run workflow** 手动执行。
 
-主分支推送和手动运行成功后，打开相应运行记录，在 **Artifacts** 下载经过校验的 ZIP。构建产物保留 14 天，摘要中列出 SHA-256。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
+主分支推送和手动运行成功后，打开相应运行记录，在 **Artifacts** 分别下载安装程序、校验文件和便携 ZIP。构建产物保留 14 天，摘要中列出 SHA-256。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
 
-本地执行 `test-package.ps1` 只核对 ZIP 结构和三个文件的哈希。安装与卸载测试只在临时的 GitHub 托管 Windows 环境中进行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
+`build-setup.ps1` 在构建机临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，核对 SHA-256 后构建。本地执行 `test-package.ps1` 只核对 ZIP 结构和三个文件的哈希。安装与卸载测试只在临时的 GitHub 托管 Windows 环境中进行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
 
 验证脚本会运行格式检查、严格 Clippy、工作区测试、真实运行器、格式化回退和离线毕业项目测试。`-Courses` 检查全部示例、参考实现和验收用例。`-Analyzer` 额外验证本机 rust-analyzer 的悬停文档、参数提示及补全。第 03-05 课检查过程中的 E0382 属于预期结果。发布包生成在 `dist`。
 

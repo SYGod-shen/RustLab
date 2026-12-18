@@ -64,6 +64,64 @@ try {
         }
         Write-Output 'Verified per-user installation and uninstall.'
 
+        $setup = (Resolve-Path -LiteralPath 'dist/RustLab-0.4.0-Setup-x64.exe').Path
+        $checksum = (Get-Content -LiteralPath "$setup.sha256" -Raw).Split(' ')[0]
+        if ((Get-FileHash -LiteralPath $setup).Hash -ne $checksum) { throw 'Invalid Setup checksum.' }
+        $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustLab_is1'
+        $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'RustLab.lnk'
+        if ((Test-Path $reg) -or (Test-Path $desktop)) { throw 'Unexpected pre-existing registration or shortcut.' }
+        function Invoke-Silent([string]$File, [string]$Extra = '', [switch]$ExpectFailure) {
+            $proc = Start-Process -FilePath $File -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- $Extra" -PassThru -Wait
+            if (($proc.ExitCode -eq 0) -eq $ExpectFailure.IsPresent) {
+                throw "Unexpected exit code $($proc.ExitCode) from $File"
+            }
+        }
+        function Assert-Installed([string]$Path) {
+            if ((Get-FileHash -LiteralPath $Path).Hash -ne $built -or
+                (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion -ne '0.4.0' -or
+                !(Test-Path $link) -or $shell.CreateShortcut($link).TargetPath -ne $Path) {
+                throw 'Wrong application, version or Start menu target.'
+            }
+            $entry = Get-ItemProperty $reg
+            if ($entry.DisplayVersion -ne '0.4.0' -or $entry.DisplayName -notlike 'RustLab*' -or
+                $entry.InstallLocation.TrimEnd('\') -ne (Split-Path $Path) -or
+                !(Test-Path -LiteralPath $entry.UninstallString.Trim('"'))) { throw 'Invalid per-user uninstall registration.' }
+        }
+        function Uninstall-Setup([string]$Path) {
+            Invoke-Silent (Get-ItemProperty $reg).UninstallString.Trim('"')
+            if ((Test-Path $reg) -or (Test-Path $Path) -or (Test-Path $link) -or (Test-Path $desktop)) {
+                throw 'Uninstall did not remove program entries.'
+            }
+        }
+        & "$PSScriptRoot/test-wizard.ps1" -Setup $setup
+        Assert-Installed $exe
+        if (Test-Path $desktop) { throw 'Desktop shortcut should be opt-in.' }
+        Uninstall-Setup $exe
+        Write-Output 'Verified interactive per-user setup, shortcut, registration and uninstall.'
+
+        $custom = Join-Path $scratch '自选目录 RustLab'
+        $customExe = Join-Path $custom 'RustLab.exe'
+        $customArgs = "/DIR=`"$custom`" /TASKS=desktopicon"
+        Invoke-Silent $setup $customArgs
+        Assert-Installed $customExe
+        if (!(Test-Path $desktop) -or $shell.CreateShortcut($desktop).TargetPath -ne $customExe) {
+            throw 'Missing optional desktop shortcut.'
+        }
+        $document = Join-Path $custom '文档.txt'
+        Set-Content -LiteralPath $document -Value 'keep'
+        $locked = [IO.File]::OpenRead($customExe)
+        try {
+            Invoke-Silent $setup $customArgs -ExpectFailure
+            Invoke-Silent (Get-ItemProperty $reg).UninstallString.Trim('"') -ExpectFailure
+        } finally { $locked.Dispose() }
+        Assert-Installed $customExe
+        Uninstall-Setup $customExe
+        if ((Get-Content -LiteralPath $document) -ne 'keep') { throw 'User file lost.' }
+        Set-Content -LiteralPath $customExe -Value 'unrelated'
+        Invoke-Silent $setup $customArgs -ExpectFailure
+        if ((Get-Content -LiteralPath $customExe) -ne 'unrelated') { throw 'Overwrote unrelated file.' }
+        Write-Output 'Verified custom directory, desktop shortcut, locked file and conflict handling.'
+
         # Exercise an in-place upgrade separately from the clean-install check.
         $profileDir = Join-Path $env:LOCALAPPDATA 'RustLab'
         if (Test-Path -LiteralPath $profileDir) { throw 'Expected an unused learner profile.' }
@@ -79,17 +137,20 @@ try {
             throw 'Previous version installation failed.'
         }
         function Invoke-UpgradeFixture([string]$Mode) {
-            mise exec -- cargo run --locked -p rustlab-storage --example upgrade_check -- $Mode $profileDir
+            $root = if ($Mode.EndsWith('-custom')) { $env:RUSTLAB_HOME } else { $profileDir }
+            mise exec -- cargo run --locked -p rustlab-storage --example upgrade_check -- ($Mode.Split('-')[0]) $root
             if ($LASTEXITCODE -ne 0) { throw "Learner profile check failed ($Mode)." }
         }
         Invoke-UpgradeFixture seed
-        & $installer
-        if ((Get-FileHash -LiteralPath $exe).Hash -ne $built -or $shell.CreateShortcut($link).TargetPath -ne $exe) {
-            throw 'Upgrade failed to install the new executable or shortcut.'
-        }
+        $env:RUSTLAB_HOME = Join-Path $scratch '自定义数据'
+        Invoke-UpgradeFixture seed-custom
+        Invoke-Silent $setup
+        Assert-Installed $exe
         Invoke-UpgradeFixture check
-        & $installer -Uninstall
+        Invoke-UpgradeFixture check-custom
+        Uninstall-Setup $exe
         Invoke-UpgradeFixture check
+        Invoke-UpgradeFixture check-custom
         Write-Output 'Verified v0.3.3 upgrade and retained progress, note, bookmark, source and snapshot.'
     }
 

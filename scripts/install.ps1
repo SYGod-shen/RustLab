@@ -2,6 +2,9 @@
 [CmdletBinding()]
 param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
+if (Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustLab_is1") {
+    throw "已通过安装向导安装 RustLab。请使用向导升级或通过 Windows 设置卸载。"
+}
 $target = Join-Path $env:LOCALAPPDATA 'Programs\RustLab'
 $exe = Join-Path $target 'RustLab.exe'
 $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'RustLab.lnk'
