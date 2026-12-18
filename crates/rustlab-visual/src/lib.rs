@@ -6,6 +6,7 @@ use rustlab_ui::{blend, palette, primary, smooth, tab};
 
 mod borrowing;
 mod collections;
+mod concurrency;
 mod lesson;
 mod ownership;
 use lesson::Lesson;
@@ -210,6 +211,8 @@ const TOPICS: &[Topic] = &[
     Topic::Lesson(&collections::VECTOR),
     Topic::Lesson(&collections::MAP),
     Topic::Lesson(&collections::ITERATOR),
+    Topic::Lesson(&concurrency::THREADS),
+    Topic::Lesson(&concurrency::MUTEX),
 ];
 
 const STEP_SECONDS: f64 = 3.2;
