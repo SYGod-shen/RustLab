@@ -71,14 +71,16 @@ end;
 
 function LinkConflict(Path, Target: String): Boolean;
 var
-  Shell, Link: Variant;
+  Shell, Folder, Item, Link: Variant;
 begin
   Result := FileExists(Path);
   if not Result then exit;
   try
-    Shell := CreateOleObject('WScript.Shell');
-    Link := Shell.CreateShortcut(Path);
-    Result := CompareText(Link.TargetPath, Target) <> 0;
+    Shell := CreateOleObject('Shell.Application');
+    Folder := Shell.NameSpace(ExtractFileDir(Path));
+    Item := Folder.ParseName(ExtractFileName(Path));
+    Link := Item.GetLink;
+    Result := CompareText(Link.Path, Target) <> 0;
   except
     Result := True;
   end;

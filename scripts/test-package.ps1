@@ -59,16 +59,24 @@ try {
         if ((Test-Path $reg) -or (Test-Path $desktop)) { throw 'Unexpected pre-existing registration or shortcut.' }
         function Invoke-Silent([string]$File, [string]$Extra = '', [switch]$ExpectFailure) {
             $proc = Start-Process -FilePath $File -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- $Extra" -PassThru -Wait
+            Write-Output "Exit $($proc.ExitCode) from $File $Extra"
             if (($proc.ExitCode -eq 0) -eq $ExpectFailure.IsPresent) {
                 throw "Unexpected exit code $($proc.ExitCode) from $File"
             }
         }
+        function Assert-LinkTarget([string]$Shortcut, [string]$Expected) {
+            # Use the Unicode Shell namespace for paths outside the runner's ANSI code page.
+            $folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $Shortcut))
+            $target = $folder.ParseName((Split-Path $Shortcut -Leaf)).GetLink.Path
+            if ($target -ne $Expected) { throw "Shortcut $Shortcut targets '$target', expected '$Expected'." }
+        }
         function Assert-Installed([string]$Path) {
-            if ((Get-FileHash -LiteralPath $Path).Hash -ne $built -or
-                (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion -ne '0.4.0' -or
-                !(Test-Path $link) -or $shell.CreateShortcut($link).TargetPath -ne $Path) {
-                throw 'Wrong application, version or Start menu target.'
-            }
+            $version = (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion
+            $hash = (Get-FileHash -LiteralPath $Path).Hash
+            Write-Output "Checking $Path version=$version SHA-256=$hash"
+            if ($hash -ne $built) { throw "Expected build hash $built" }
+            if ($version -ne '0.4.0') { throw "Unexpected installed version '$version'." }
+            Assert-LinkTarget $link $Path
             $entry = Get-ItemProperty $reg
             if ($entry.DisplayVersion -ne '0.4.0' -or $entry.DisplayName -notlike 'RustLab*' -or
                 $entry.InstallLocation.TrimEnd('\') -ne (Split-Path $Path) -or
@@ -92,9 +100,7 @@ try {
         $customArgs = "/DIR=`"$custom`" /TASKS=desktopicon"
         Invoke-Silent $setup $customArgs
         Assert-Installed $customExe
-        if (!(Test-Path $desktop) -or $shell.CreateShortcut($desktop).TargetPath -ne $customExe) {
-            throw 'Missing optional desktop shortcut.'
-        }
+        Assert-LinkTarget $desktop $customExe
         $document = Join-Path $custom '文档.txt'
         Set-Content -LiteralPath $document -Value 'keep'
         $locked = [IO.File]::OpenRead($customExe)
