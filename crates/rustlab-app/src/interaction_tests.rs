@@ -1173,6 +1173,29 @@ fn ownership_lab_compares_two_repairs_and_opens_the_editable_exercise() -> Resul
 }
 
 #[test]
+fn borrowing_lab_compares_shared_conflict_and_sequential_access() -> Result<()> {
+    let mut s = Session::new("borrowing-lab")?;
+    s.size = vec2(1320., 1024.);
+    s.wait(2);
+    s.click("实验室");
+    s.wait(20);
+    s.click("借用");
+    s.click("下一步");
+    s.click("下一步");
+    assert_eq!(s.app.step, 2);
+    s.center("共享 r + 共享 q → 同时读取");
+    s.click("读写冲突");
+    s.center("共享 r 尚未结束 → 请求可变借用 → 冲突");
+    s.center("E0502：后面还要读取 r，所以此处不能同时可变借用 s。");
+    s.click("先读后改");
+    s.center("共享 r → 最后一次读取 → 可变 m → 修改");
+    s.click("上一步");
+    s.click("下一步");
+    s.center("共享 r + 共享 q → 同时读取");
+    close(s.app)
+}
+
+#[test]
 fn passed_exercise_offers_a_direct_next_step_in_focus_mode() -> Result<()> {
     let mut s = Session::new("accept-next")?;
     s.app.load_lesson(0, Mode::Task)?;

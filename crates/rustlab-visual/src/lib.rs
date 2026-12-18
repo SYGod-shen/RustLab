@@ -4,6 +4,7 @@ use egui::{
 };
 use rustlab_ui::{blend, palette, primary, smooth, tab};
 
+mod borrowing;
 mod ownership;
 const TOPICS: [&str; 7] = [
     "栈与堆",
@@ -188,6 +189,7 @@ const STEPS: [[Step; 3]; 7] = [
 
 const STEP_SECONDS: f64 = 3.2;
 const MOVE_TOPIC: usize = 1;
+const BORROW_TOPIC: usize = 3;
 
 /// Explicit, single-pass playback. Leaving the lab, changing steps, or losing
 /// focus stops the clock so a learner never misses a step in another window.
@@ -196,6 +198,7 @@ pub struct Playback {
     started: Option<f64>,
     elapsed: f64,
     ownership_example: ownership::Example,
+    borrow_scenario: borrowing::Scenario,
 }
 
 impl Playback {
@@ -242,6 +245,30 @@ pub fn show(ui: &mut Ui, topic: &mut usize, step: &mut usize, player: &mut Playb
         ownership::show_comparison(ui, &mut player.ownership_example);
     } else {
         player.ownership_example = ownership::Example::default();
+    }
+    if *topic == BORROW_TOPIC && *step == STEPS[BORROW_TOPIC].len() - 1 {
+        borrowing::show(ui, &mut player.borrow_scenario);
+    } else {
+        player.borrow_scenario = borrowing::Scenario::default();
+    }
+}
+
+fn code_lines(ui: &mut Ui, lines: &[&str], active: usize, error: bool) {
+    let colors = palette(ui.ctx());
+    for (i, line) in lines.iter().enumerate() {
+        let mut row = egui::RichText::new(format!("{:02}  {line}", i + 1)).monospace();
+        row = if i != active {
+            row.color(colors.text)
+        } else if error {
+            row.strong()
+                .color(colors.red)
+                .background_color(colors.editor)
+        } else {
+            row.strong()
+                .color(colors.accent)
+                .background_color(colors.selected)
+        };
+        ui.label(row);
     }
 }
 

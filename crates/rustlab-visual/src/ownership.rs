@@ -1,6 +1,8 @@
 use egui::{RichText, Ui};
 use rustlab_ui::{caption, palette, tab};
 
+use super::code_lines;
+
 pub(super) const MOVE: [&str; 3] = [
     r#"let a = String::from("Rust");"#,
     "let b = a;",
@@ -35,31 +37,12 @@ impl Example {
     }
 }
 
-fn code(ui: &mut Ui, example: Example, active: usize, error: bool) {
-    let colors = palette(ui.ctx());
-    for (i, line) in example.lines().iter().enumerate() {
-        let mut row = RichText::new(format!("{:02}  {line}", i + 1)).monospace();
-        row = if i != active {
-            row.color(colors.text)
-        } else if error {
-            row.strong()
-                .color(colors.red)
-                .background_color(colors.editor)
-        } else {
-            row.strong()
-                .color(colors.accent)
-                .background_color(colors.selected)
-        };
-        ui.label(row);
-    }
-}
-
 pub(super) fn show_move(ui: &mut Ui, step: usize) {
     caption(
         ui,
         "跟随步骤查看这段代码。遇到编译错误时，示意图只说明所有权状态。",
     );
-    code(ui, Example::Move, step, step == 2);
+    code_lines(ui, Example::Move.lines(), step, step == 2);
 }
 
 pub(super) fn show_comparison(ui: &mut Ui, selected: &mut Example) {
@@ -81,7 +64,7 @@ pub(super) fn show_comparison(ui: &mut Ui, selected: &mut Example) {
         }
     });
     if *selected != Example::Move {
-        code(ui, *selected, 1, false);
+        code_lines(ui, selected.lines(), 1, false);
         caption(
             ui,
             if *selected == Example::Borrow {
