@@ -63,6 +63,34 @@ try {
             throw 'Uninstall left the binary or shortcut behind.'
         }
         Write-Output 'Verified per-user installation and uninstall.'
+
+        # Exercise an in-place upgrade separately from the clean-install check.
+        $profileDir = Join-Path $env:LOCALAPPDATA 'RustLab'
+        if (Test-Path -LiteralPath $profileDir) { throw 'Expected an unused learner profile.' }
+        $previous = Join-Path $scratch 'previous.zip'
+        Invoke-WebRequest -Uri 'https://github.com/SYGod-shen/RustLab/releases/download/v0.3.3/RustLab-windows-x64.zip' -OutFile $previous
+        if ((Get-FileHash -LiteralPath $previous).Hash -ne '6cd159ba7d74cb961b25c44f1daf01df7a82ab5e7f991d2732fa92c6e25659e2') {
+            throw 'Unexpected v0.3.3 package hash.'
+        }
+        $oldDir = Join-Path $scratch 'previous'
+        Expand-Archive -LiteralPath $previous -DestinationPath $oldDir
+        & (Join-Path $oldDir 'RustLab/install.ps1')
+        if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath (Join-Path $oldDir 'RustLab/RustLab.exe')).Hash) {
+            throw 'Previous version installation failed.'
+        }
+        function Invoke-UpgradeFixture([string]$Mode) {
+            mise exec -- cargo run --locked -p rustlab-storage --example upgrade_check -- $Mode $profileDir
+            if ($LASTEXITCODE -ne 0) { throw "Learner profile check failed ($Mode)." }
+        }
+        Invoke-UpgradeFixture seed
+        & $installer
+        if ((Get-FileHash -LiteralPath $exe).Hash -ne $built -or $shell.CreateShortcut($link).TargetPath -ne $exe) {
+            throw 'Upgrade failed to install the new executable or shortcut.'
+        }
+        Invoke-UpgradeFixture check
+        & $installer -Uninstall
+        Invoke-UpgradeFixture check
+        Write-Output 'Verified v0.3.3 upgrade and retained progress, note, bookmark, source and snapshot.'
     }
 
     $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
