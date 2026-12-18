@@ -6,3 +6,6 @@ edition = "2024"
 [dependencies]
 egui.workspace = true
 rustlab-ui = { path = "../rustlab-ui" }
+
+[dev-dependencies]
+tempfile = "3"

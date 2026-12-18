@@ -634,12 +634,23 @@ impl App {
         }
         ui.label(txt("知识讲解", 17., colors.text).strong());
         markdown(ui, &l.explanation);
-        if l.stage == 3 || l.stage == 8 {
+        let preset = rustlab_visual::topic_for(l.stage, l.number);
+        if preset.is_some() || l.stage == 3 || l.stage == 8 {
             if ui
-                .button(txt("查看内存变化  →", 14., colors.blue))
+                .button(txt(
+                    if preset.is_some() {
+                        "查看分步演示  →"
+                    } else {
+                        "查看内存变化  →"
+                    },
+                    14.,
+                    colors.blue,
+                ))
                 .clicked()
             {
-                self.topic = if l.stage == 8 {
+                self.topic = if let Some(topic) = preset {
+                    topic
+                } else if l.stage == 8 {
                     6
                 } else {
                     match l.number {
@@ -647,11 +658,11 @@ impl App {
                         2 => 5,
                         3 => 1,
                         4 => 2,
-                        9 => 4,
                         _ => 3,
                     }
                 };
                 self.step = 0;
+                self.playback = Default::default();
                 self.nav.go(Page::Lab);
             }
             ui.add_space(4.);

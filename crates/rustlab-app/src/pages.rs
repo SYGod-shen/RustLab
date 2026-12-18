@@ -337,6 +337,23 @@ impl App {
             rustlab_visual::show(ui, &mut self.topic, &mut self.step, &mut self.playback);
         });
         ui.add_space(8.);
+        if let Some((stage, number)) = rustlab_visual::course(self.topic)
+            && let Some(index) = self
+                .lessons
+                .iter()
+                .position(|l| (l.stage, l.number) == (stage, number))
+        {
+            section(ui, "动手验证");
+            caption(
+                ui,
+                "打开可编辑的相关课程示例，修改并运行。演示不会改写课程代码。",
+            );
+            if secondary(ui, &format!("打开 {stage:02}-{number:02} 课程示例  →")).clicked()
+            {
+                self.nav.send(Intent::Load(index, Mode::Sample));
+            }
+            return;
+        }
         section(ui, "编译错误实验");
         caption(
             ui,

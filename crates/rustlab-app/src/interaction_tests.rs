@@ -1405,3 +1405,21 @@ fn native_bounds_remain_in_pixels_at_different_ui_scales() {
         assert_eq!(state.bounds, Some([-1580, 60, -140, 980]));
     }
 }
+
+#[test]
+fn lifetime_lab_rewinds_and_opens_the_matching_course() -> Result<()> {
+    let mut s = Session::new("lifetime-lab")?;
+    s.size = vec2(1320., 1024.);
+    s.click("实验室");
+    s.wait(20);
+    s.click("生命周期");
+    s.click("06");
+    s.center("预期输出 · Hi Hi");
+    s.click("上一步");
+    assert_eq!(s.app.step, 4);
+    s.click("打开 03-09 课程示例  →");
+    s.wait(20);
+    assert_eq!(s.app.state.current, 28);
+    assert_eq!(s.app.mode, Mode::Sample);
+    close(s.app)
+}

@@ -5,16 +5,41 @@ use egui::{
 use rustlab_ui::{blend, palette, primary, smooth, tab};
 
 mod borrowing;
+mod lesson;
 mod ownership;
-const TOPICS: [&str; 7] = [
-    "栈与堆",
-    "移动",
-    "复制与克隆",
-    "借用",
-    "生命周期",
-    "释放",
-    "Rc",
-];
+use lesson::Lesson;
+
+enum Topic {
+    Memory(&'static str, [Step; 3]),
+    Lesson(&'static Lesson),
+}
+
+impl Topic {
+    fn title(&self) -> &str {
+        match self {
+            Self::Memory(title, _) => title,
+            Self::Lesson(l) => l.title,
+        }
+    }
+    fn last(&self) -> usize {
+        match self {
+            Self::Memory(_, steps) => steps.len() - 1,
+            Self::Lesson(l) => l.frames.len() - 1,
+        }
+    }
+}
+
+pub fn course(topic: usize) -> Option<(u8, u8)> {
+    match TOPICS.get(topic)? {
+        Topic::Lesson(l) => Some(l.course),
+        _ => None,
+    }
+}
+
+pub fn topic_for(stage: u8, number: u8) -> Option<usize> {
+    (0..TOPICS.len()).find(|&i| course(i) == Some((stage, number)))
+}
+
 // left and right column nodes, and the corresponding target indices.
 type Step = (
     &'static str,
@@ -23,168 +48,164 @@ type Step = (
     [&'static str; 2],
     [i8; 2],
 );
-const STEPS: [[Step; 3]; 7] = [
-    [
-        (
-            "let n = 4_u32;",
-            "整数值可以直接保存在局部变量中。",
-            ["n  =  4", ""],
-            ["", ""],
-            [-1, -1],
-        ),
-        (
-            "let s = String::from(\"Rust\");",
-            "String 保存指向堆缓冲区的指针、长度和容量。",
-            ["n  =  4", "s   len 4"],
-            ["R  u  s  t", ""],
-            [-1, 0],
-        ),
-        (
-            "let len = s.len();",
-            "len 读取 UTF-8 字节数。读取长度不需要复制缓冲区。",
-            ["len  =  4", "s   len 4"],
-            ["R  u  s  t", ""],
-            [-1, 0],
-        ),
-    ],
-    [
-        (
-            ownership::MOVE[0],
-            "变量 a 拥有字符串，离开作用域时负责释放它。",
-            ["a  ·  所有者", ""],
-            ["R  u  s  t", ""],
-            [0, -1],
-        ),
-        (
-            ownership::MOVE[1],
-            "所有权从 a 移到 b。堆上仍然只有一份数据。",
-            ["a  ·  已失效", "b  ·  所有者"],
-            ["R  u  s  t", ""],
-            [-1, 0],
-        ),
-        (
-            ownership::MOVE[2],
-            "这一行不会运行：a 的所有权已转移，编译器报 E0382。",
-            ["a  ·  已失效", "b  ·  所有者"],
-            ["R  u  s  t", ""],
-            [-1, 0],
-        ),
-    ],
-    [
-        (
-            "let x = 4; let y = x;",
-            "整数实现了 Copy。赋值后 x 和 y 都可以继续使用。",
-            ["x  =  4", "y  =  4"],
-            ["", ""],
-            [-1, -1],
-        ),
-        (
-            "let a = String::from(\"Rust\");",
-            "String 拥有缓冲区，赋值时默认移动。",
-            ["a  ·  所有者", ""],
-            ["Rust", ""],
-            [0, -1],
-        ),
-        (
-            "let b = a.clone();",
-            "显式克隆 String 会复制字符串内容。修改 b 不会改变 a。",
-            ["a  ·  原始", "b  ·  克隆"],
-            ["Rust  ·  01", "Rust  ·  02"],
-            [0, 1],
-        ),
-    ],
-    [
-        (
-            "let mut s = String::from(\"Hi\");",
-            "s 拥有字符串，并允许修改。",
-            ["s  ·  所有者", ""],
-            ["H  i", ""],
-            [0, -1],
-        ),
-        (
-            "let r = &s; println!(\"{r}\");",
-            "r 共享借用 s，在最后一次使用后借用可以结束。",
-            ["s  ·  所有者", "r  ·  只读"],
-            ["H  i", ""],
-            [0, 0],
-        ),
-        (
-            "let m = &mut s; m.push('!');",
-            "现在可以独占地借用 s 进行修改。修改发生在同一个字符串上。",
-            ["s  ·  所有者", "m  ·  可写"],
-            ["H  i  !", ""],
-            [0, 0],
-        ),
-    ],
-    [
-        (
-            "let s = String::from(\"Hi\");",
-            "s 在外层作用域内拥有数据。",
-            ["s  ·  外层", ""],
-            ["H  i", ""],
-            [0, -1],
-        ),
-        (
-            "{ let r = &s; println!(\"{r}\");",
-            "内层引用 r 必须在 s 仍然有效时使用。",
-            ["s  ·  外层", "r  ·  内层"],
-            ["H  i", ""],
-            [0, 0],
-        ),
-        (
-            "} // r 离开作用域",
-            "引用结束不会释放被借用的数据。外层的 s 仍然有效。",
-            ["s  ·  外层", "r  ·  已失效"],
-            ["H  i", ""],
-            [0, -1],
-        ),
-    ],
-    [
-        (
-            "{ let s = String::from(\"Hi\");",
-            "创建局部字符串，s 负责管理其缓冲区。",
-            ["s  ·  所有者", ""],
-            ["H  i", ""],
-            [0, -1],
-        ),
-        (
-            "    println!(\"{s}\");",
-            "打印宏借用字符串。打印完成后 s 仍拥有它。",
-            ["s  ·  读取", ""],
-            ["H  i", ""],
-            [0, -1],
-        ),
-        (
-            "} // 自动调用 Drop",
-            "s 离开作用域，字符串缓冲区被释放，无需手动回收。",
-            ["s  ·  已失效", ""],
-            ["已释放", ""],
-            [-1, -1],
-        ),
-    ],
-    [
-        (
-            "let a = std::rc::Rc::new(4);",
-            "Rc 允许单线程中多个所有者共享一份数据。",
-            ["a  ·  Rc", ""],
-            ["4   强引用 1", ""],
-            [0, -1],
-        ),
-        (
-            "let b = std::rc::Rc::clone(&a);",
-            "克隆 Rc 只增加强引用计数，不复制内部的值。",
-            ["a  ·  Rc", "b  ·  Rc"],
-            ["4   强引用 2", ""],
-            [0, 0],
-        ),
-        (
-            "drop(a);",
-            "释放 a 后，b 仍持有一个强引用。最后一个强引用消失时内部值才会释放。",
-            ["a  ·  已失效", "b  ·  Rc"],
-            ["4   强引用 1", ""],
-            [-1, 0],
-        ),
-    ],
+const TOPICS: &[Topic] = &[
+    Topic::Memory(
+        "栈与堆",
+        [
+            (
+                "let n = 4_u32;",
+                "整数值可以直接保存在局部变量中。",
+                ["n  =  4", ""],
+                ["", ""],
+                [-1, -1],
+            ),
+            (
+                "let s = String::from(\"Rust\");",
+                "String 保存指向堆缓冲区的指针、长度和容量。",
+                ["n  =  4", "s   len 4"],
+                ["R  u  s  t", ""],
+                [-1, 0],
+            ),
+            (
+                "let len = s.len();",
+                "len 读取 UTF-8 字节数。读取长度不需要复制缓冲区。",
+                ["len  =  4", "s   len 4"],
+                ["R  u  s  t", ""],
+                [-1, 0],
+            ),
+        ],
+    ),
+    Topic::Memory(
+        "移动",
+        [
+            (
+                ownership::MOVE[0],
+                "变量 a 拥有字符串，离开作用域时负责释放它。",
+                ["a  ·  所有者", ""],
+                ["R  u  s  t", ""],
+                [0, -1],
+            ),
+            (
+                ownership::MOVE[1],
+                "所有权从 a 移到 b。堆上仍然只有一份数据。",
+                ["a  ·  已失效", "b  ·  所有者"],
+                ["R  u  s  t", ""],
+                [-1, 0],
+            ),
+            (
+                ownership::MOVE[2],
+                "这一行不会运行：a 的所有权已转移，编译器报 E0382。",
+                ["a  ·  已失效", "b  ·  所有者"],
+                ["R  u  s  t", ""],
+                [-1, 0],
+            ),
+        ],
+    ),
+    Topic::Memory(
+        "复制与克隆",
+        [
+            (
+                "let x = 4; let y = x;",
+                "整数实现了 Copy。赋值后 x 和 y 都可以继续使用。",
+                ["x  =  4", "y  =  4"],
+                ["", ""],
+                [-1, -1],
+            ),
+            (
+                "let a = String::from(\"Rust\");",
+                "String 拥有缓冲区，赋值时默认移动。",
+                ["a  ·  所有者", ""],
+                ["Rust", ""],
+                [0, -1],
+            ),
+            (
+                "let b = a.clone();",
+                "显式克隆 String 会复制字符串内容。修改 b 不会改变 a。",
+                ["a  ·  原始", "b  ·  克隆"],
+                ["Rust  ·  01", "Rust  ·  02"],
+                [0, 1],
+            ),
+        ],
+    ),
+    Topic::Memory(
+        "借用",
+        [
+            (
+                "let mut s = String::from(\"Hi\");",
+                "s 拥有字符串，并允许修改。",
+                ["s  ·  所有者", ""],
+                ["H  i", ""],
+                [0, -1],
+            ),
+            (
+                "let r = &s; println!(\"{r}\");",
+                "r 共享借用 s，在最后一次使用后借用可以结束。",
+                ["s  ·  所有者", "r  ·  只读"],
+                ["H  i", ""],
+                [0, 0],
+            ),
+            (
+                "let m = &mut s; m.push('!');",
+                "现在可以独占地借用 s 进行修改。修改发生在同一个字符串上。",
+                ["s  ·  所有者", "m  ·  可写"],
+                ["H  i  !", ""],
+                [0, 0],
+            ),
+        ],
+    ),
+    Topic::Lesson(&lesson::LIFETIME),
+    Topic::Memory(
+        "释放",
+        [
+            (
+                "{ let s = String::from(\"Hi\");",
+                "创建局部字符串，s 负责管理其缓冲区。",
+                ["s  ·  所有者", ""],
+                ["H  i", ""],
+                [0, -1],
+            ),
+            (
+                "    println!(\"{s}\");",
+                "打印宏借用字符串。打印完成后 s 仍拥有它。",
+                ["s  ·  读取", ""],
+                ["H  i", ""],
+                [0, -1],
+            ),
+            (
+                "} // 自动调用 Drop",
+                "s 离开作用域，字符串缓冲区被释放，无需手动回收。",
+                ["s  ·  已失效", ""],
+                ["已释放", ""],
+                [-1, -1],
+            ),
+        ],
+    ),
+    Topic::Memory(
+        "Rc",
+        [
+            (
+                "let a = std::rc::Rc::new(4);",
+                "Rc 允许单线程中多个所有者共享一份数据。",
+                ["a  ·  Rc", ""],
+                ["4   强引用 1", ""],
+                [0, -1],
+            ),
+            (
+                "let b = std::rc::Rc::clone(&a);",
+                "克隆 Rc 只增加强引用计数，不复制内部的值。",
+                ["a  ·  Rc", "b  ·  Rc"],
+                ["4   强引用 2", ""],
+                [0, 0],
+            ),
+            (
+                "drop(a);",
+                "释放 a 后，b 仍持有一个强引用。最后一个强引用消失时内部值才会释放。",
+                ["a  ·  已失效", "b  ·  Rc"],
+                ["4   强引用 1", ""],
+                [-1, 0],
+            ),
+        ],
+    ),
 ];
 
 const STEP_SECONDS: f64 = 3.2;
@@ -237,16 +258,19 @@ impl Playback {
 
 pub fn show(ui: &mut Ui, topic: &mut usize, step: &mut usize, player: &mut Playback) {
     *topic = (*topic).min(TOPICS.len() - 1);
-    *step = (*step).min(STEPS[*topic].len() - 1);
+    *step = (*step).min(TOPICS[*topic].last());
     let previous = (*topic, *step);
     controls(ui, topic, step, player);
-    draw_step(ui, *topic, *step, previous);
-    if *topic == MOVE_TOPIC && *step == STEPS[MOVE_TOPIC].len() - 1 {
+    match TOPICS[*topic] {
+        Topic::Memory(..) => draw_step(ui, *topic, *step, previous),
+        Topic::Lesson(l) => l.show(ui, *step),
+    }
+    if *topic == MOVE_TOPIC && *step == TOPICS[MOVE_TOPIC].last() {
         ownership::show_comparison(ui, &mut player.ownership_example);
     } else {
         player.ownership_example = ownership::Example::default();
     }
-    if *topic == BORROW_TOPIC && *step == STEPS[BORROW_TOPIC].len() - 1 {
+    if *topic == BORROW_TOPIC && *step == TOPICS[BORROW_TOPIC].last() {
         borrowing::show(ui, &mut player.borrow_scenario);
     } else {
         player.borrow_scenario = borrowing::Scenario::default();
@@ -293,7 +317,7 @@ fn controls(ui: &mut Ui, topic: &mut usize, step: &mut usize, player: &mut Playb
     }
     ui.horizontal_wrapped(|ui| {
         for (i, title) in TOPICS.iter().enumerate() {
-            if tab(ui, title, *topic == i) && *topic != i {
+            if tab(ui, title.title(), *topic == i) && *topic != i {
                 *topic = i;
                 *step = 0;
                 manual = true;
@@ -301,7 +325,7 @@ fn controls(ui: &mut Ui, topic: &mut usize, step: &mut usize, player: &mut Playb
         }
     });
     ui.separator();
-    let last = STEPS[*topic].len() - 1;
+    let last = TOPICS[*topic].last();
     ui.horizontal_wrapped(|ui| {
         let label = if player.playing() {
             "暂停演示"
@@ -381,7 +405,10 @@ fn timeline(ui: &mut Ui, step: usize, last: usize, player: &Playback, now: f64) 
 
 fn draw_step(ui: &mut Ui, topic: usize, step: usize, previous: (usize, usize)) {
     let colors = palette(ui.ctx());
-    let (code, explanation, left, right, links) = STEPS[topic][step];
+    let Topic::Memory(_, steps) = &TOPICS[topic] else {
+        unreachable!()
+    };
+    let (code, explanation, left, right, links) = steps[step];
     let changed = previous != (topic, step);
     let progress = smooth(step_progress(ui, changed));
     let from_id = ui.id().with("previous-step");
@@ -389,7 +416,10 @@ fn draw_step(ui: &mut Ui, topic: usize, step: usize, previous: (usize, usize)) {
         ui.ctx().data_mut(|d| d.insert_temp(from_id, previous));
     }
     let from = ui.ctx().data(|d| d.get_temp(from_id)).unwrap_or(previous);
-    let (_, _, old_left, old_right, old_links) = STEPS[from.0][from.1];
+    let (_, _, old_left, old_right, old_links) = match &TOPICS[from.0] {
+        Topic::Memory(_, old) => old[from.1],
+        Topic::Lesson(_) => steps[step],
+    };
     let dormant = progress >= 1.;
     let pulse_strength = (std::f32::consts::PI * progress).sin().max(0.);
     ui.add_space(4.);
@@ -591,8 +621,11 @@ mod tests {
 
     #[test]
     fn every_step_has_explanation_and_valid_edges() {
-        for topic in STEPS {
-            for (code, explanation, left, right, links) in topic {
+        for item in TOPICS {
+            let Topic::Memory(_, topic) = item else {
+                continue;
+            };
+            for &(code, explanation, left, right, links) in topic {
                 assert!(!code.is_empty() && !explanation.is_empty());
                 for (node, target) in left.iter().zip(links) {
                     if target >= 0 {
@@ -614,7 +647,10 @@ mod tests {
                 show(ui, &mut topic, &mut step, &mut Playback::default());
             });
         });
-        assert_eq!((topic, step), (6, 2));
+        assert_eq!(
+            (topic, step),
+            (TOPICS.len() - 1, TOPICS.last().unwrap().last())
+        );
         assert!(!output.shapes.is_empty());
     }
 }
