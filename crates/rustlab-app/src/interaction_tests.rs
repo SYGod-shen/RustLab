@@ -1141,6 +1141,38 @@ fn lab_playback_yields_to_navigation_and_dialogs() -> Result<()> {
 }
 
 #[test]
+fn ownership_lab_compares_two_repairs_and_opens_the_editable_exercise() -> Result<()> {
+    let mut s = Session::new("ownership-lab")?;
+    s.size = vec2(1320., 1024.);
+    s.wait(2);
+    s.click("实验室");
+    s.wait(20);
+    s.click("移动");
+    s.click("下一步");
+    assert_eq!(s.app.step, 1);
+    s.click("下一步");
+    assert_eq!(s.app.step, 2);
+    s.center("E0382：所有权已移到 b，不能再读取 a。");
+    s.click("改用借用");
+    s.center("a（拥有）与 b（借用） → 同一个缓冲区");
+    s.click("改用克隆");
+    s.center("a → 原缓冲区；b → 独立副本");
+    assert!(
+        s.labels
+            .iter()
+            .any(|(label, _)| label.trim() == "在 03-05 中动手修复 E0382   →"),
+        "{:?}",
+        s.labels
+    );
+    s.click("在 03-05 中动手修复 E0382   →");
+    s.wait(20);
+    assert_eq!(s.app.page, Page::Learn);
+    assert_eq!(s.app.state.current, 24);
+    assert_eq!(s.app.mode, Mode::Sample);
+    close(s.app)
+}
+
+#[test]
 fn passed_exercise_offers_a_direct_next_step_in_focus_mode() -> Result<()> {
     let mut s = Session::new("accept-next")?;
     s.app.load_lesson(0, Mode::Task)?;

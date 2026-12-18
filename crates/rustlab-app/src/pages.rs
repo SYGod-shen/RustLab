@@ -338,7 +338,11 @@ impl App {
         });
         ui.add_space(8.);
         section(ui, "编译错误实验");
-        if secondary(ui, "E0382    移动之后再次使用标题   →").clicked() {
+        caption(
+            ui,
+            "对照预设演示后，打开 03-05 的错误示例，修改代码并实际运行，验证你的修复。",
+        );
+        if secondary(ui, "在 03-05 中动手修复 E0382   →").clicked() {
             self.nav.send(Intent::Load(24, Mode::Sample));
         }
     }

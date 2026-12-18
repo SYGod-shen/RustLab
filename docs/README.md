@@ -11,6 +11,7 @@
 | v0.1 | [学习流程与 120 节课程](v0.1-requirements.md) | 首版需求为回溯整理，可用[课程目录](../crates/rustlab-course/src/lib.rs)及[课程审计](../crates/rustlab-course/examples/audit.rs)复查 |
 | v0.2 | [主题、布局、缩放、过渡和通知](v0.2-requirements.md) | [v0.2.0 交互与外观](v0.2.0.md) · [窗口回调计时](v0.2.0-frame-times.csv) · [v0.2.1 停止提示](stopped-window.png) |
 | v0.3 | [编辑器、自动补全及异常恢复](v0.3-requirements.md) | [v0.3.0 编辑器](v0.3.0.md) · [窗口回调计时](v0.3.0-frame-times.csv) · [v0.3.1 输入联想回放](autocomplete.gif) · [v0.3.2 语义分析](v0.3.2.md) · [v0.3.3 成员补全](v0.3.3.md) |
+| v0.4（开发中） | [交互式教学](v0.4-requirements.md) | 所有权移动、E0382 与两种修复对照 |
 
 ## 按任务查看
 

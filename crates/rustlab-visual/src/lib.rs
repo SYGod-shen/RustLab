@@ -3,6 +3,8 @@ use egui::{
     Align2, Color32 as C, FontId, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use rustlab_ui::{blend, palette, primary, smooth, tab};
+
+mod ownership;
 const TOPICS: [&str; 7] = [
     "栈与堆",
     "移动",
@@ -46,23 +48,23 @@ const STEPS: [[Step; 3]; 7] = [
     ],
     [
         (
-            "let a = String::from(\"Rust\");",
+            ownership::MOVE[0],
             "变量 a 拥有字符串，离开作用域时负责释放它。",
             ["a  ·  所有者", ""],
             ["R  u  s  t", ""],
             [0, -1],
         ),
         (
-            "let b = a;",
+            ownership::MOVE[1],
             "所有权从 a 移到 b。堆上仍然只有一份数据。",
             ["a  ·  已失效", "b  ·  所有者"],
             ["R  u  s  t", ""],
             [-1, 0],
         ),
         (
-            "println!(\"{b}\");",
-            "可以继续读取 b。若改为读取 a，编译器将报告 E0382。",
-            ["a  ·  已失效", "b  ·  读取"],
+            ownership::MOVE[2],
+            "这一行不会运行：a 的所有权已转移，编译器报 E0382。",
+            ["a  ·  已失效", "b  ·  所有者"],
             ["R  u  s  t", ""],
             [-1, 0],
         ),
@@ -193,6 +195,7 @@ const MOVE_TOPIC: usize = 1;
 pub struct Playback {
     started: Option<f64>,
     elapsed: f64,
+    ownership_example: ownership::Example,
 }
 
 impl Playback {
@@ -235,6 +238,11 @@ pub fn show(ui: &mut Ui, topic: &mut usize, step: &mut usize, player: &mut Playb
     let previous = (*topic, *step);
     controls(ui, topic, step, player);
     draw_step(ui, *topic, *step, previous);
+    if *topic == MOVE_TOPIC && *step == STEPS[MOVE_TOPIC].len() - 1 {
+        ownership::show_comparison(ui, &mut player.ownership_example);
+    } else {
+        player.ownership_example = ownership::Example::default();
+    }
 }
 
 fn controls(ui: &mut Ui, topic: &mut usize, step: &mut usize, player: &mut Playback) {
@@ -358,12 +366,16 @@ fn draw_step(ui: &mut Ui, topic: usize, step: usize, previous: (usize, usize)) {
     let dormant = progress >= 1.;
     let pulse_strength = (std::f32::consts::PI * progress).sin().max(0.);
     ui.add_space(4.);
-    ui.label(
-        egui::RichText::new(code)
-            .monospace()
-            .color(colors.accent)
-            .size(16.),
-    );
+    if topic == MOVE_TOPIC {
+        ownership::show_move(ui, step);
+    } else {
+        ui.label(
+            egui::RichText::new(code)
+                .monospace()
+                .color(colors.accent)
+                .size(16.),
+        );
+    }
     ui.add_space(4.);
     let width = ui.available_width().max(1.);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 192.), Sense::hover());
