@@ -12,6 +12,7 @@
 | v0.2 | [主题、布局、缩放、过渡和通知](v0.2-requirements.md) | [v0.2.0 交互与外观](v0.2.0.md) · [窗口回调计时](v0.2.0-frame-times.csv) · [v0.2.1 停止提示](stopped-window.png) |
 | v0.3 | [编辑器、自动补全及异常恢复](v0.3-requirements.md) | [v0.3.0 编辑器](v0.3.0.md) · [窗口回调计时](v0.3.0-frame-times.csv) · [v0.3.1 输入联想回放](autocomplete.gif) · [v0.3.2 语义分析](v0.3.2.md) · [v0.3.3 成员补全](v0.3.3.md) |
 | v0.4 | [交互式教学](v0.4-requirements.md) | [v0.4.0 正式版说明](v0.4.0.md) · 所有权与借用、八个时间轴、中文安装与升级 |
+| v0.5 | [看懂报错，独立改对](v0.5-requirements.md) | [v0.5.0 本地候选版](v0.5.0.md) · 四类编译诊断、二十节课的验收反馈、三道复练 |
 
 ## 按任务查看
 
@@ -31,6 +32,7 @@
 pwsh -NoProfile -File .\scripts\verify.ps1 -Courses -Analyzer
 .\scripts\replay.ps1 -Scene normal,narrow,appearance,zoom,feedback,stop,lab
 .\scripts\replay.ps1 -Scene editor,editor-small,autocomplete,semantic,strings
+.\scripts\replay.ps1 -Scene borrow,borrow-small,conflict,conflict-small,practice
 ```
 
 [验证脚本](../scripts/verify.ps1)覆盖格式、严格 Clippy、工作区测试、真实运行器、课程审计和分析器集成。[回放脚本](../scripts/replay.ps1)使用 `target` 下的临时数据与原生窗口，逐帧校验输出。部分演示动图缩短了编译和索引等待并延长了菜单停留时间，不能用作性能基准。

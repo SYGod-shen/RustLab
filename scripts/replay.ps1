@@ -1,8 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','stop','normal','zoom','lab','narrow')]
-    [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','stop','normal','zoom','lab','narrow')
+    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','stop','normal','zoom','lab','narrow')]
+    [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','stop','normal','zoom','lab','narrow')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,7 +41,11 @@ try {
                 Write-Output "$field   P95 $p95   P99 $p99   Max $($series[-1])   超过 16.67 ms 共 $slow / $($rows.Count)"
             }
         } else {
-            $indices = if ($name -in 'borrow','borrow-small') {
+            $indices = if ($name -eq 'practice') {
+                9,28,66,87,113,166,208
+            } elseif ($name -in 'conflict','conflict-small') {
+                3,21,35,37,48,50,61,68,82,96,98,113,124,155,172,216,236,288
+            } elseif ($name -in 'borrow','borrow-small') {
                 3,21,37,50,68,96,124,172,216,236,288
             } else {
                 0..($counts[$name]-1)

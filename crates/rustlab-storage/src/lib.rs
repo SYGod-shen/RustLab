@@ -281,6 +281,24 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn followups_are_calendar_based_and_never_retroactive() {
+        for (today, tomorrow, after) in [
+            ("2028-02-28", "2028-02-29", "2028-03-01"),
+            ("2026-12-31", "2027-01-01", "2027-01-02"),
+        ] {
+            let mut practice = Practice::default();
+            assert!(!practice.due(today));
+            practice.assigned_on = Some(today.into());
+            assert!(!practice.due(today));
+            assert!(practice.due(tomorrow));
+            practice.skipped_on = Some(tomorrow.into());
+            assert!(!practice.due(tomorrow));
+            assert!(practice.due(after));
+            practice.progress.mark(true);
+            assert!(!practice.due(after));
+        }
+    }
+    #[test]
     fn round_trip() -> Result<()> {
         let dir = std::env::temp_dir().join(format!("rustlab-测试-{}", std::process::id()));
         let store = Store::open(dir.clone())?;

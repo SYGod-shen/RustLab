@@ -1,0 +1,12 @@
+{
+  "stage": 3,
+  "number": 8,
+  "title": "借用任务正文",
+  "goal": "借用第一个英文冒号之后的全部正文。没有冒号时返回原文，末尾只有冒号时返回空串。",
+  "explanation": "例如「工作:邮件:回复」的正文是「邮件:回复」。要保留第二个冒号，也要避免把中文字符从中间切开。",
+  "example": "fn main() {\n    println!(\"{:?}\", \"工作:邮件:回复\".split_once(':'));\n}\n",
+  "starter": "fn body(title: &str) -> &str {\n    todo!(\"完成复练\")\n}\n\nfn main() {\n    let title = String::from(\"工作:邮件:回复\");\n    println!(\"{} / {title}\", body(&title));\n}\n",
+  "solution": "fn body(title: &str) -> &str {\n    title.split_once(':').map_or(title, |(_, rest)| rest)\n}\n\nfn main() {\n    let title = String::from(\"工作:邮件:回复\");\n    println!(\"{} / {title}\", body(&title));\n}\n",
+  "assessment": "Body",
+  "hint": "用 split_once 只分割第一次出现的冒号。取第二段切片，没找到分隔符时直接返回 title。"
+}

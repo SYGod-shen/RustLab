@@ -68,17 +68,15 @@ fn file_tab(ui: &mut Ui, name: &str, selected: bool, dirty: bool) -> bool {
     response.clicked()
 }
 
-fn explain(code: &str) -> &'static str {
+pub(super) fn explain(code: &str) -> &'static str {
     match code {
-        "E0382" => {
-            "所有权已经转移。找到第一次按值传递的位置，只读场景改用借用。修改函数参数时也要调整调用处。"
-        }
-        "E0499" => "出现重叠的可变借用。结束前一个引用的使用，再创建下一个。",
-        "E0502" => "可变和共享借用的使用区间发生重叠。先把需要的内容读完，再进行修改。",
+        "E0382" => "所有权已转移。请在原始输出中核对移走和再次使用的位置。",
+        "E0499" => "多个可变借用的使用区间重叠。查看原始输出中的借用标注。",
+        "E0502" => "可变和共享借用的使用区间发生重叠。查看原始输出中的借用标注。",
         "E0507" => "试图从借用的数据中移出值。考虑直接借用字段或明确取得所有权。",
         "E0597" | "E0515" => "借用可能比原始值活得更久。考虑让调用方持有数据，或返回有所有权的值。",
         "E0106" => "编译器无法判断返回引用来自哪个输入。检查是否需要明确生命周期关系。",
-        "E0308" => "类型不匹配。对照 expected 与 found，检查返回值和表达式末尾的分号。",
+        "E0308" => "类型不匹配。请在原始输出中对照 expected 和 found 的类型。",
         "E0384" | "E0596" => "当前绑定不可变。确实需要修改时使用 mut，检查参数是否应传递可变引用。",
         "E0425" | "E0433" => "标识符不在当前作用域。检查拼写、导入路径与 Cargo 依赖。",
         "E0277" => "这里缺少所需的 trait 实现。查看报错中要求的 trait 和实际传入的类型。",
@@ -263,7 +261,10 @@ impl App {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.;
-                            if idx == BORROWING && !free && ui.available_width() < 480. {
+                            if self.practices.contains_key(&idx)
+                                && !free
+                                && ui.available_width() < 480.
+                            {
                                 ui.spacing_mut().button_padding.x = 6.;
                             }
                             if !free {
@@ -273,7 +274,7 @@ impl App {
                                         self.nav.send(Intent::Load(idx, m));
                                     }
                                 }
-                                if idx == BORROWING
+                                if self.practices.contains_key(&idx)
                                     && self.prog(idx).passed
                                     && tab(ui, "复练", self.mode == Mode::Practice)
                                     && self.mode != Mode::Practice
@@ -480,10 +481,12 @@ impl App {
             .layout
             .terminal_height
             .unwrap_or_else(|| {
-                if self.active_index() == BORROWING && self.mode != Mode::Free {
+                if self.lesson().checks.is_some() && self.mode != Mode::Free {
                     (ctx.available_rect().height() * 0.54).min(251.)
                 } else {
-                    (ctx.available_rect().height() * 0.32).min(212.)
+                    // Even outside the guided lessons, leave the linked Cargo
+                    // sites and lab action visible at the minimum window size.
+                    (ctx.available_rect().height() * 0.32).clamp(190., 212.)
                 }
             })
             .clamp(112., max);
@@ -554,7 +557,7 @@ impl App {
             caption(
                 ui,
                 if self.mode == Mode::Practice {
-                    "03-05   /   独立复练".to_owned()
+                    format!("{}   /   独立复练", l.id())
                 } else {
                     format!("第 {:02} 阶段   /   第 {:02} 节", l.stage, l.number)
                 },
@@ -577,13 +580,21 @@ impl App {
             });
         });
         ui.add_space(2.);
-        ui.label(txt(&l.title, 24., colors.text).strong());
+        // Fit a short heading to this panel before wrapping a lone last glyph.
+        let title_width = ui
+            .painter()
+            .layout_no_wrap(l.title.clone(), FontId::proportional(24.), colors.text)
+            .size()
+            .x;
+        let size = (24. * (ui.available_width() - 2.) / title_width.max(1.)).clamp(19., 24.);
+        ui.add(Label::new(txt(&l.title, size, colors.text).strong()).wrap());
         if self.guide == 2 {
             caption(ui, "记录本节的发现，也可以粘贴关键代码。");
+            let note_id = Id::new(("note", idx, self.mode == Mode::Practice));
             if ui
                 .add(
                     TextEdit::multiline(&mut self.current_progress().note)
-                        .id(Id::new(("note", idx)))
+                        .id(note_id)
                         .desired_rows(17)
                         .desired_width(f32::INFINITY)
                         .hint_text("学习笔记…")
@@ -636,7 +647,7 @@ impl App {
                 "从示例里的关键表达式开始"
             };
             section(ui, "01   确定输入和输出");
-            ui.monospace(level1);
+            ui.add(Label::new(RichText::new(level1).monospace()).wrap());
             caption(ui, "保留函数签名，先手动推导一组预期结果。");
             if self.hint == 0 && secondary(ui, "查看实现思路").clicked() {
                 self.hint = 1;
@@ -756,9 +767,20 @@ impl App {
         }
         if self.mode != Mode::Sample || idx != BORROWING {
             ui.collapsing("查看测试用例", |ui| {
-                if let Some(checks) = &l.title_checks {
-                    for (input, expected) in &checks.cases {
-                        ui.monospace(format!("{input:?} → {expected}"));
+                if let Some(checks) = &l.checks {
+                    for case in &checks.cases {
+                        let expected = case
+                            .fields
+                            .iter()
+                            .map(|f| format!("{} {}", f.label, f.expected))
+                            .collect::<Vec<_>>()
+                            .join("，");
+                        ui.add(
+                            Label::new(
+                                RichText::new(format!("{} → {expected}", case.input)).monospace(),
+                            )
+                            .wrap(),
+                        );
                     }
                 } else {
                     ui.add(
@@ -935,126 +957,7 @@ impl App {
                     });
                 }
             } else {
-                if self.run.diagnostics.is_empty() {
-                    caption(ui, "暂无编译诊断。");
-                }
-                let mut jump = None;
-                let mut tip = false;
-                let sample = self.active_index() == BORROWING && self.mode == Mode::Sample;
-                let stale = self.run.checked_sources != self.work.files;
-                ui.spacing_mut().item_spacing.y = 5.;
-                for (index, problem) in self.run.diagnostics.iter().enumerate() {
-                    let Problem {
-                        file,
-                        line: row,
-                        column: col,
-                        code,
-                        message: msg,
-                        ..
-                    } = problem;
-                    let error = problem.error;
-                    let trace = self.run.movements.get(&index);
-                    let harness = self.run.last_action == Some(Action::Test)
-                        && file == MAIN
-                        && self
-                            .run
-                            .checked_sources
-                            .get(file)
-                            .is_some_and(|source| *row > source.lines().count());
-                    ui.horizontal_wrapped(|ui| {
-                        pill(
-                            ui,
-                            if code.is_empty() { "诊断" } else { code },
-                            if error { colors.red } else { colors.gold },
-                        );
-                        let here = format!("{file}:{row}:{col}");
-                        if self.work.files.contains_key(file) && stale {
-                            caption(ui, "源码已修改，请重新检查");
-                        } else if harness {
-                            caption(ui, "验收用例中，请核对函数名和参数类型");
-                        } else if self.work.files.contains_key(file) {
-                            if ui.link(&here).on_hover_text("跳转到代码行").clicked() {
-                                jump = Some((file.clone(), *row, *col, error));
-                            }
-                        } else {
-                            caption(ui, here);
-                        }
-                    });
-                    if let Some(trace) = trace.filter(|_| !stale && !harness) {
-                        ui.label(
-                            txt(
-                                feedback::movement_title(trace, problem.end_column),
-                                14.,
-                                colors.text,
-                            )
-                            .strong(),
-                        );
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.;
-                            ui.spacing_mut().button_padding = vec2(6., 4.);
-                            for (label, site, primary) in [
-                                ("创建", trace.binding.as_ref(), false),
-                                ("移走", Some(&trace.moved), false),
-                                ("再次使用", Some(&trace.reused), true),
-                            ] {
-                                let Some(site) = site else { continue };
-                                if label != "创建" && (trace.binding.is_some() || primary) {
-                                    caption(ui, "→");
-                                }
-                                let text = format!("{label} · 第 {} 行", site.line);
-                                let active = self.work.file == *file
-                                    && self.work.editor.location() == (site.line, site.column);
-                                let clicked = if active {
-                                    tab_hint(ui, &text, true, site.source.trim())
-                                } else {
-                                    secondary(ui, &text)
-                                        .on_hover_text(site.source.trim())
-                                        .clicked()
-                                };
-                                if clicked {
-                                    jump = Some((file.clone(), site.line, site.column, primary));
-                                }
-                            }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            if ui
-                                .link("看移动演示")
-                                .on_hover_text("打开实验室预设示例，后退可返回这里")
-                                .clicked()
-                            {
-                                self.nav.send(Intent::Demonstrate(1));
-                            }
-                            if sample {
-                                tip |= ui.link("给我一点提示").clicked();
-                            }
-                            ui.label(txt(msg, 13., colors.muted));
-                        });
-                    } else {
-                        ui.label(txt(msg, 14., colors.gold));
-                        if harness && let Some(spec) = &self.lesson().title_checks {
-                            ui.monospace(format!("fn {}(title: &str) -> bool", spec.function));
-                        } else {
-                            ui.label(txt(explain(code), 14., colors.text));
-                        }
-                    }
-                    ui.separator();
-                }
-                if tip {
-                    self.open_tip();
-                }
-                if let Some((file, row, col, error)) = jump
-                    && self.work.files.contains_key(&file)
-                {
-                    self.attempt(|s| {
-                        s.comparison = None;
-                        if s.work.file != file {
-                            s.switch_file(file)?;
-                        }
-                        s.work.editor.focus();
-                        s.work.editor.jump_diagnostic(row, col, error);
-                        Ok(())
-                    });
-                }
+                self.diagnostic_panel(ui);
             }
         });
     }

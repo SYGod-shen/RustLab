@@ -1,6 +1,8 @@
-# RustLab v0.4.0 · Windows Rust 学习工作台
+# RustLab · Windows Rust 学习工作台
 
 中文桌面课程，共 12 个阶段 120 节，面向有其他语言编程经验的 Rust 初学者。课程从命令行任务清单起步，逐步学习所有权、集合、抽象、测试、并发、异步和后端开发，最后交付可在本机启动的 TaskFlow 服务。
+
+当前分支为 **v0.5.0 本地候选版**。工作台能根据 Cargo 报错定位相关代码，第 3、4 阶段可逐例检查结果，03-05、03-07、03-08 可换题复练。参见[体验步骤与验证范围](docs/v0.5.0.md)。下方仍提供已发布的 v0.4.0。
 
 ## 下载 v0.4.0 正式版
 
@@ -19,6 +21,7 @@
 | v0.2 | [交互、外观与学习连续性](docs/v0.2-requirements.md) | [主题与布局](docs/appearance.gif)、[缩放预览](docs/zoom.gif)、[诊断与通过反馈](docs/feedback.gif) |
 | v0.3 | [编辑器与语义补全](docs/v0.3-requirements.md) | [批量编辑与版本对比](docs/editor.gif)、[跨模块补全](docs/semantic.gif)、[字符串成员补全](docs/string-completion.gif) |
 | v0.4 | [交互式教学](docs/v0.4-requirements.md) | [v0.4.0 正式版说明](docs/v0.4.0.md) · 所有权与借用对照、八个分步时间轴、中文安装向导 |
+| v0.5 | [看懂报错，独立改对](docs/v0.5-requirements.md) | [v0.5.0 候选版说明](docs/v0.5.0.md) · 关联诊断、逐例验收、三道独立复练 |
 
 第一次体验可以从 **03-05「引用与借用」** 开始。先运行会触发 `E0382` 的示例，尝试借用字符串，再进入练习独立完成紧急任务识别。更多版本说明、原生回放和测试入口见[文档索引](docs/README.md)。
 
@@ -151,7 +154,9 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 ```powershell
 mise trust .
 mise install
-mise exec -- cargo run -p rustlab-app
+$env:RUSTLAB_HOME = Join-Path $PWD 'target/try-rustlab'
+mise run dev
+mise run verify
 pwsh -File .\scripts\verify.ps1 -Courses -Analyzer
 pwsh -File .\scripts\package.ps1
 pwsh -File .\scripts\build-setup.ps1
@@ -164,9 +169,9 @@ pwsh -File .\scripts\test-package.ps1
 
 主分支推送和手动运行成功后，开发者可在运行记录的 **Artifacts** 中下载该次构建的文件，保留 14 天。正式版请从 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.4.0) 获取。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
 
-`build-setup.ps1` 在构建机临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，核对 SHA-256 后构建。本地执行 `test-package.ps1` 只核对 ZIP 结构和三个文件的哈希。安装与卸载测试只在临时的 GitHub 托管 Windows 环境中进行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
+`build-setup.ps1` 在构建机临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，核对 SHA-256 后构建。本地执行 `test-package.ps1` 会核对 ZIP 结构、内容、版本和校验文件，同目录有安装包时也会检查其 SHA-256。指定 `-UpgradeFromZip` 和官方 v0.4.0 ZIP 路径可在临时档案中验证便携版兼容性。安装、v0.3.3 和 v0.4.0 升级及卸载测试只在临时的 GitHub 托管 Windows 环境中执行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
 
-验证脚本会运行格式检查、严格 Clippy、工作区测试、真实运行器、格式化回退和离线毕业项目测试。`-Courses` 检查全部示例、参考实现和验收用例。`-Analyzer` 额外验证本机 rust-analyzer 的悬停文档、参数提示及补全。第 03-05 课检查过程中的 E0382 属于预期结果。发布包生成在 `dist`。
+验证脚本会运行格式检查、严格 Clippy、工作区测试、真实运行器、格式化回退、20 节课程与 3 道复练的错解和正确实现、离线毕业项目测试。`-Courses` 检查全部示例、参考实现和验收用例。`-Analyzer` 额外验证本机 rust-analyzer 的悬停文档、参数提示及补全。第 03-05 课检查过程中的 E0382 属于预期结果。发布包生成在 `dist`。
 
 交互回归测试覆盖主题与布局恢复、中文输入、命令面板、搜索与导航、面板拖拽、缩放、诊断定位、验收反馈和实验室播放。要逐帧复查实际渲染，可以在仓库根目录运行以下命令。
 
@@ -190,6 +195,9 @@ mise exec -- cargo run --release --locked -p rustlab-app --features ui-replay --
 | `--zoom` | 来回拖动缩放滑块、松开并恢复默认 | `target/zoom-replay` |
 | `--appearance` | 命令面板、切换配色、讲解面板换侧和工作台收放 | `target/appearance-replay` |
 | `--feedback` | 离线执行 03-05，定位 E0382，在隔离项目粘贴内置参考解并实际验收 | `target/feedback-replay` |
+| `--borrow`、`--borrow-small` | 修复 03-05、提交错解和正解、完成归档复练 | `target/borrow[-small]-replay` |
+| `--conflict`、`--conflict-small` | 03-07 的 E0502 三处定位、借用演示和双项验收。窄窗版关闭动效 | `target/conflict[-small]-replay` |
+| `--practice` | 跳过一题、从复习中心恢复 03-08 草稿，纠错通过后返回原来的进度 | `target/practice-replay` |
 | `--stop` | 运行隔离的本地练习，点击停止并检查提示 | `target/stop-replay` |
 | `--timings` | 关闭截图并使用真实时钟，重复三次学习路径 | `target/timings/frame-times.csv` |
 

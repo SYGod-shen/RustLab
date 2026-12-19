@@ -27,7 +27,9 @@ try {
     } finally {
         $stream.Dispose()
     }
-    Get-FileHash -LiteralPath $path
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    "$hash  RustLab-windows-x64.zip" | Set-Content -Encoding ascii -LiteralPath "$path.sha256"
+    Write-Output "RustLab-windows-x64.zip SHA-256 $hash"
 } finally {
     Pop-Location
 }

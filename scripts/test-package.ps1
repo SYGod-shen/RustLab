@@ -2,10 +2,12 @@
 [CmdletBinding()]
 param(
     [string]$PackagePath = 'dist/RustLab-windows-x64.zip',
+    [string]$UpgradeFromZip,
     [switch]$CheckInstallation
 )
 
 $ErrorActionPreference = 'Stop'
+$originalHome = $env:RUSTLAB_HOME
 Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 try {
     $zip = (Resolve-Path -LiteralPath $PackagePath).Path
@@ -35,6 +37,75 @@ try {
         $archive.Dispose()
     }
 
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    if ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$hash  RustLab-windows-x64.zip") {
+        throw 'Invalid ZIP checksum.'
+    }
+    $built = (Get-FileHash -LiteralPath $files['RustLab/RustLab.exe']).Hash
+    if ((Get-Item -LiteralPath $files['RustLab/RustLab.exe']).VersionInfo.ProductVersion -ne '0.5.0') {
+        throw 'Expected Windows build 0.5.0.'
+    }
+
+    $setup = Join-Path (Split-Path -LiteralPath $zip) 'RustLab-0.5.0-Setup-x64.exe'
+    if ($CheckInstallation -or (Test-Path -LiteralPath $setup)) {
+        $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+        if ((Get-Content -LiteralPath "$setup.sha256" -Raw).Trim() -ne "$setupHash  RustLab-0.5.0-Setup-x64.exe") {
+            throw 'Invalid Setup checksum.'
+        }
+        Write-Output "Verified RustLab-0.5.0-Setup-x64.exe SHA-256 $setupHash"
+    }
+
+    function Invoke-UpgradeFixture([string]$Mode, [string]$Root) {
+        mise exec -- cargo run --locked -p rustlab-storage --example upgrade_check -- $Mode $Root
+        if ($LASTEXITCODE -ne 0) { throw "Learner profile check failed ($Mode)." }
+    }
+
+    # A screenshot closes the real client after rendering the review page.
+    # Always give the child an explicit, synthetic profile, even on the runner.
+    function Test-ProfileClient([string]$Client, [string]$Root, [string]$Picture) {
+        if (!(Test-Path -LiteralPath (Join-Path $Root '.rustlab-upgrade-fixture'))) { throw 'Missing test profile.' }
+        $homeBefore = $env:RUSTLAB_HOME
+        $shotBefore = $env:RUSTLAB_SCREENSHOT
+        $screenBefore = $env:RUSTLAB_SCREEN
+        try {
+            $env:RUSTLAB_HOME = $Root
+            $env:RUSTLAB_SCREENSHOT = $Picture
+            $env:RUSTLAB_SCREEN = 'review'
+            $app = Start-Process -FilePath $Client -PassThru -WindowStyle Hidden
+            if (!$app.WaitForExit(60000) -or $app.ExitCode -ne 0 -or !(Test-Path -LiteralPath $Picture)) {
+                throw "Failed to render test profile with $Client"
+            }
+        } finally {
+            $env:RUSTLAB_HOME = $homeBefore
+            $env:RUSTLAB_SCREENSHOT = $shotBefore
+            $env:RUSTLAB_SCREEN = $screenBefore
+        }
+    }
+
+    if ($UpgradeFromZip) {
+        $previous = (Resolve-Path -LiteralPath $UpgradeFromZip).Path
+        $expectedPrevious = (Get-Content -LiteralPath 'docs/v0.4.0.md' |
+            Where-Object { $_ -match '^[0-9A-Fa-f]{64}  RustLab-windows-x64\.zip$' }).Split(' ')[0]
+        if ((Get-FileHash -LiteralPath $previous).Hash -ne $expectedPrevious) {
+            throw 'Unexpected v0.4.0 ZIP hash.'
+        }
+        $scratch = Join-Path $PWD "target/upgrade-$([guid]::NewGuid())"
+        $root = Join-Path $scratch '模拟学习档案'
+        Expand-Archive -LiteralPath $previous -DestinationPath (Join-Path $scratch 'v04')
+        Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $scratch 'v05')
+        $oldClient = Join-Path $scratch 'v04/RustLab/RustLab.exe'
+        $newClient = Join-Path $scratch 'v05/RustLab/RustLab.exe'
+        Invoke-UpgradeFixture seed04 $root
+        Test-ProfileClient $oldClient $root (Join-Path $scratch 'v04.png')
+        Invoke-UpgradeFixture check $root
+        Test-ProfileClient $newClient $root (Join-Path $scratch 'v05.png')
+        Invoke-UpgradeFixture check $root
+        Invoke-UpgradeFixture draft $root
+        Test-ProfileClient $newClient $root (Join-Path $scratch 'draft.png')
+        Invoke-UpgradeFixture checkdraft $root
+        Write-Output "Verified v0.4.0 to v0.5.0 portable data compatibility in $scratch"
+    }
+
     # Installation changes the current user's Start menu. Run this part only
     # on a disposable GitHub-hosted runner with no existing RustLab install.
     if ($CheckInstallation) {
@@ -49,16 +120,13 @@ try {
         $scratch = Join-Path $env:RUNNER_TEMP "rustlab-$([guid]::NewGuid())"
         Expand-Archive -LiteralPath $zip -DestinationPath $scratch
         $installer = Join-Path $scratch 'RustLab/install.ps1'
-        $built = (Get-FileHash -LiteralPath $files['RustLab/RustLab.exe']).Hash
+        $release = "https://github.com/$env:GITHUB_REPOSITORY/releases/download"
         $shell = New-Object -ComObject WScript.Shell
-        $setup = (Resolve-Path -LiteralPath 'dist/RustLab-0.4.0-Setup-x64.exe').Path
-        $checksum = (Get-Content -LiteralPath "$setup.sha256" -Raw).Split(' ')[0]
-        if ((Get-FileHash -LiteralPath $setup).Hash -ne $checksum) { throw 'Invalid Setup checksum.' }
         $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustLab_is1'
         $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'RustLab.lnk'
         if ((Test-Path $reg) -or (Test-Path $desktop)) { throw 'Unexpected pre-existing registration or shortcut.' }
         function Invoke-Silent([string]$File, [string]$Extra = '', [switch]$ExpectFailure) {
-            $proc = Start-Process -FilePath $File -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- $Extra" -PassThru -Wait
+            $proc = Start-Process -FilePath $File -WindowStyle Hidden -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- $Extra" -PassThru -Wait
             Write-Output "Exit $($proc.ExitCode) from $File $Extra"
             if (($proc.ExitCode -eq 0) -eq $ExpectFailure.IsPresent) {
                 throw "Unexpected exit code $($proc.ExitCode) from $File"
@@ -75,10 +143,10 @@ try {
             $hash = (Get-FileHash -LiteralPath $Path).Hash
             Write-Output "Checking $Path version=$version SHA-256=$hash"
             if ($hash -ne $built) { throw "Expected build hash $built" }
-            if ($version -ne '0.4.0') { throw "Unexpected installed version '$version'." }
+            if ($version -ne '0.5.0') { throw "Unexpected installed version '$version'." }
             Assert-LinkTarget $link $Path
             $entry = Get-ItemProperty $reg
-            if ($entry.DisplayVersion -ne '0.4.0' -or $entry.DisplayName -notlike 'RustLab*' -or
+            if ($entry.DisplayVersion -ne '0.5.0' -or $entry.DisplayName -notlike 'RustLab*' -or
                 $entry.InstallLocation.TrimEnd('\') -ne (Split-Path $Path) -or
                 !(Test-Path -LiteralPath $entry.UninstallString.Trim('"'))) { throw 'Invalid per-user uninstall registration.' }
         }
@@ -135,7 +203,7 @@ try {
         $profileDir = Join-Path $env:LOCALAPPDATA 'RustLab'
         if (Test-Path -LiteralPath $profileDir) { throw 'Expected an unused learner profile.' }
         $previous = Join-Path $scratch 'previous.zip'
-        Invoke-WebRequest -Uri 'https://github.com/SYGod-shen/RustLab/releases/download/v0.3.3/RustLab-windows-x64.zip' -OutFile $previous
+        Invoke-WebRequest -Uri "$release/v0.3.3/RustLab-windows-x64.zip" -OutFile $previous
         if ((Get-FileHash -LiteralPath $previous).Hash -ne '6cd159ba7d74cb961b25c44f1daf01df7a82ab5e7f991d2732fa92c6e25659e2') {
             throw 'Unexpected v0.3.3 package hash.'
         }
@@ -145,29 +213,56 @@ try {
         if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath (Join-Path $oldDir 'RustLab/RustLab.exe')).Hash) {
             throw 'Previous version installation failed.'
         }
-        function Invoke-UpgradeFixture([string]$Mode) {
-            $root = if ($Mode.EndsWith('-custom')) { $env:RUSTLAB_HOME } else { $profileDir }
-            mise exec -- cargo run --locked -p rustlab-storage --example upgrade_check -- ($Mode.Split('-')[0]) $root
-            if ($LASTEXITCODE -ne 0) { throw "Learner profile check failed ($Mode)." }
-        }
-        Invoke-UpgradeFixture seed
-        $env:RUSTLAB_HOME = Join-Path $scratch '自定义数据'
-        Invoke-UpgradeFixture seed-custom
+        $customData = Join-Path $scratch '自定义数据'
+        Invoke-UpgradeFixture seed $profileDir
+        Invoke-UpgradeFixture seed $customData
+        $env:RUSTLAB_HOME = $customData
         Invoke-Silent $setup
         Assert-Installed $exe
-        Invoke-UpgradeFixture check
-        Invoke-UpgradeFixture check-custom
+        Invoke-UpgradeFixture check $profileDir
+        Invoke-UpgradeFixture check $customData
         Uninstall-Setup $exe
-        Invoke-UpgradeFixture check
-        Invoke-UpgradeFixture check-custom
+        Invoke-UpgradeFixture check $profileDir
+        Invoke-UpgradeFixture check $customData
         Write-Output 'Verified v0.3.3 upgrade and retained progress, note, bookmark, source and snapshot.'
+
+        # Exercise the official Inno upgrade with both a surviving default
+        # profile and a fresh v0.4 custom profile. Use production storage
+        # checks on the runner so installer testing needs no OpenGL context.
+        # The separate -UpgradeFromZip path also launches both real clients.
+        $setup04 = Join-Path $scratch 'RustLab-0.4.0-Setup-x64.exe'
+        Invoke-WebRequest -Uri "$release/v0.4.0/RustLab-0.4.0-Setup-x64.exe" -OutFile $setup04
+        if ((Get-FileHash -LiteralPath $setup04).Hash -ne 'AA7D8D4DCB77DF8909C4F8A0FDEFCA4D01A5111DB400075AD25D23961159B841') {
+            throw 'Unexpected v0.4.0 installer hash.'
+        }
+        $custom04 = Join-Path $scratch 'v04 新学习档案'
+        $env:RUSTLAB_HOME = $custom04
+        Invoke-UpgradeFixture seed04 $custom04
+        Invoke-Silent $setup04
+        if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne '0.4.0' -or
+            (Get-ItemProperty $reg).DisplayVersion -ne '0.4.0') { throw 'v0.4.0 setup failed.' }
+        Assert-LinkTarget $link $exe
+        foreach ($root in $profileDir, $custom04) {
+            Invoke-UpgradeFixture check $root
+        }
+        Invoke-Silent $setup
+        Assert-Installed $exe
+        foreach ($root in $profileDir, $custom04) {
+            Invoke-UpgradeFixture check $root
+            Invoke-UpgradeFixture draft $root
+            Invoke-UpgradeFixture checkdraft $root
+        }
+        Uninstall-Setup $exe
+        Invoke-UpgradeFixture checkdraft $profileDir
+        Invoke-UpgradeFixture checkdraft $custom04
+        Write-Output 'Verified v0.4.0 in-place upgrade, settings, earlier records and v0.5.0 drafts after uninstall.'
     }
 
-    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     Write-Output "SHA-256 $hash"
     if ($env:GITHUB_STEP_SUMMARY) {
         "Windows x64 ZIP · SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
     }
 } finally {
+    $env:RUSTLAB_HOME = $originalHome
     Pop-Location
 }

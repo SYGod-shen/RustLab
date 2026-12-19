@@ -18,6 +18,9 @@ enum Scenario {
     Feedback,
     Borrow,
     BorrowSmall,
+    Conflict,
+    ConflictSmall,
+    Practice,
     Stop,
     Timings,
 }
@@ -38,6 +41,9 @@ impl Scenario {
                 "--feedback" => return Self::Feedback,
                 "--borrow" => return Self::Borrow,
                 "--borrow-small" => return Self::BorrowSmall,
+                "--conflict" => return Self::Conflict,
+                "--conflict-small" => return Self::ConflictSmall,
+                "--practice" => return Self::Practice,
                 "--stop" => return Self::Stop,
                 "--timings" => return Self::Timings,
                 _ => {}
@@ -60,6 +66,9 @@ impl Scenario {
             Self::Feedback => ("feedback-replay", 184),
             Self::Borrow => ("borrow-replay", 288),
             Self::BorrowSmall => ("borrow-small-replay", 288),
+            Self::Conflict => ("conflict-replay", 288),
+            Self::ConflictSmall => ("conflict-small-replay", 288),
+            Self::Practice => ("practice-replay", 208),
             Self::Stop => ("stop-replay", 60),
             Self::Timings => ("timings", 680),
         }
@@ -71,7 +80,11 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
     let (folder, last) = scenario.config();
     let narrow = matches!(
         scenario,
-        Scenario::Narrow | Scenario::EditorSmall | Scenario::BorrowSmall
+        Scenario::Narrow
+            | Scenario::EditorSmall
+            | Scenario::BorrowSmall
+            | Scenario::ConflictSmall
+            | Scenario::Practice
     );
     if narrow {
         options.viewport = options.viewport.with_inner_size([940., 620.]);
@@ -163,6 +176,43 @@ impl StudyTask {
                 }
                 app.state.offline = true;
                 app.load_lesson(24, Mode::Sample)?;
+            } else if matches!(scenario, Scenario::Conflict | Scenario::ConflictSmall) {
+                app.state.offline = true;
+                app.state.light = narrow;
+                app.state.reduce_motion = narrow;
+                set_motion_enabled(ctx, !app.state.reduce_motion);
+                app.load_lesson(CLEAR_TITLE, Mode::Task)?;
+                let source = app.lesson().starter.replace(
+                    "todo!(\"完成本节需求\")",
+                    "let view = t.as_str();\n    t.clear();\n    view.len()",
+                );
+                app.work.files.insert(MAIN.into(), source);
+                app.work.dirty = true;
+            } else if scenario == Scenario::Practice {
+                app.state.offline = true;
+                for (&parent, &(key, _)) in &app.practices {
+                    let progress = app
+                        .state
+                        .lessons
+                        .entry(app.lessons[parent].id())
+                        .or_default();
+                    progress.visited = true;
+                    progress.mark(true);
+                    app.state
+                        .practices
+                        .entry(key.into())
+                        .or_default()
+                        .assigned_on = Some("2000-01-01".into());
+                }
+                app.load_lesson(68, Mode::Task)?;
+                app.load_lesson(27, Mode::Practice)?;
+                let draft = app.lesson().solution.replace("split_once", "rsplit_once");
+                app.work.files.insert(MAIN.into(), draft);
+                app.work.dirty = true;
+                app.persist()?;
+                let root = app.db.root.clone();
+                drop(app);
+                app = App::new(root)?;
             } else if scenario == Scenario::Stop {
                 app.state.offline = true;
                 app.state.accent = Accent::Rust.key().into();
@@ -370,6 +420,37 @@ impl eframe::App for Replay {
                 key(Modifiers::CTRL, Key::Enter);
             } else {
                 self.click_target(raw);
+            }
+            return;
+        }
+        if self.scenario == Scenario::Practice {
+            match self.step {
+                32 => key(Modifiers::CTRL | Modifiers::SHIFT, Key::P),
+                44 => raw.events.push(Event::Text("复习中心".into())),
+                49 => key(Modifiers::NONE, Key::Enter),
+                132 => key(Modifiers::CTRL, Key::A),
+                135 => raw
+                    .events
+                    .push(Event::Paste(self.app.lesson().solution.clone())),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
+        if matches!(self.scenario, Scenario::Conflict | Scenario::ConflictSmall) {
+            match self.step {
+                85 => key(Modifiers::ALT, Key::ArrowLeft),
+                114 | 172 | 242 => self.app.work.editor.jump(1, 1),
+                117 | 175 | 244 => key(Modifiers::CTRL, Key::A),
+                119 => raw.events.push(Event::Paste(
+                    self.app
+                        .lesson()
+                        .starter
+                        .replace("todo!(\"完成本节需求\")", "t.len()"),
+                )),
+                178 | 246 => raw
+                    .events
+                    .push(Event::Paste(self.app.lesson().solution.clone())),
+                _ => self.click_target(raw),
             }
             return;
         }
@@ -583,6 +664,9 @@ impl eframe::App for Replay {
             Scenario::Feedback
                 | Scenario::Borrow
                 | Scenario::BorrowSmall
+                | Scenario::Conflict
+                | Scenario::ConflictSmall
+                | Scenario::Practice
                 | Scenario::Appearance
                 | Scenario::Stop
                 | Scenario::Editor
@@ -633,7 +717,101 @@ impl eframe::App for Replay {
                 assert_eq!(self.app.notice, "操作已停止");
             }
         }
+        let practice = self.scenario == Scenario::Practice;
+        if practice {
+            if matches!(self.step, 105 | 154) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(150),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            match self.step {
+                28 => {
+                    let today = self.app.db.local_date().unwrap();
+                    assert!(!self.app.state.practices[ARCHIVE].due(&today));
+                    assert!(self.app.state.practices["03-07-processed"].due(&today));
+                }
+                66 => assert_eq!(self.app.page, Page::Review),
+                87 => {
+                    assert_eq!(self.app.work.key, "03-08-body");
+                    assert!(self.app.work.files[MAIN].contains("rsplit_once"));
+                }
+                113 => {
+                    assert_eq!(self.app.run.cases[0].observed(0), Some(r#""回复""#));
+                    assert_eq!(self.app.state.current, 68);
+                    assert_eq!(self.app.prog(27).failures, 0);
+                }
+                166 => {
+                    assert!(
+                        self.app.state.practices["03-08-body"].progress.passed,
+                        "{}",
+                        self.app.run.log
+                    );
+                    assert_eq!(self.app.total(), 3);
+                }
+                204 => {
+                    assert_eq!(self.app.work.key, "07-09");
+                    assert_eq!(self.app.state.recent, [68]);
+                }
+                _ => {}
+            }
+        }
         let borrowing = matches!(self.scenario, Scenario::Borrow | Scenario::BorrowSmall);
+        let conflict = matches!(self.scenario, Scenario::Conflict | Scenario::ConflictSmall);
+        if conflict {
+            if matches!(self.step, 14 | 138 | 199 | 266) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(150),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            match self.step {
+                20 => {
+                    assert!(
+                        self.app
+                            .run
+                            .traces
+                            .values()
+                            .any(|v| matches!(v.as_ref(), runner::Trace::Borrow { .. })),
+                        "{}",
+                        self.app.run.log
+                    );
+                    assert!(self.app.run.cases.is_empty());
+                }
+                35 => assert_eq!(self.app.work.editor.location().0, 2),
+                48 => assert_eq!(self.app.work.editor.location().0, 3),
+                61 => assert_eq!(self.app.work.editor.location().0, 4),
+                82 => assert_eq!((self.app.page, self.app.topic), (Page::Lab, 3)),
+                98 => {
+                    assert_eq!(self.app.page, Page::Learn);
+                    assert_eq!(self.app.work.editor.location().0, 4);
+                }
+                113 => assert_eq!(self.app.guide, 1),
+                155 => {
+                    let verdict = &self.app.run.cases[2];
+                    assert_eq!(verdict.observed(0), Some("6"));
+                    assert_eq!(verdict.observed(1), Some(r#""学习""#));
+                    assert!(self.app.prog(CLEAR_TITLE).review());
+                }
+                216 => assert!(self.app.prog(CLEAR_TITLE).passed, "{}", self.app.run.log),
+                236 => assert_eq!(self.app.work.key, "03-07-processed"),
+                282 => {
+                    assert!(
+                        self.app.state.practices["03-07-processed"].progress.passed,
+                        "{}",
+                        self.app.run.log
+                    );
+                    assert_eq!(self.app.total(), 1);
+                }
+                _ => {}
+            }
+        }
         if borrowing {
             if matches!(self.step, 12 | 116 | 163 | 207 | 266) && self.app.run.job.is_some() {
                 assert!(
@@ -645,7 +823,7 @@ impl eframe::App for Replay {
                 return;
             }
             match self.step {
-                20 => assert!(!self.app.run.movements.is_empty(), "{}", self.app.run.log),
+                20 => assert!(!self.app.run.traces.is_empty(), "{}", self.app.run.log),
                 37 => assert_eq!(self.app.work.editor.location().0, 7),
                 50 => assert_eq!(self.app.work.editor.location().0, 8),
                 68 => assert_eq!((self.app.page, self.app.topic), (Page::Lab, 1)),
@@ -663,8 +841,8 @@ impl eframe::App for Replay {
                     assert!(!self.app.prog(BORROWING).passed);
                 }
                 172 => assert_eq!(
-                    self.app.run.cases.get(1),
-                    Some(&Verdict::Mismatch(true)),
+                    self.app.run.cases.get(1).and_then(|v| v.observed(0)),
+                    Some("true"),
                     "{}",
                     self.app.run.log
                 ),
@@ -731,13 +909,17 @@ impl eframe::App for Replay {
             println!("frame {}  {:?}", self.step, self.app.page);
             self.logged = Some(self.app.page);
         }
-        if self.step <= self.last
-            && (!borrowing
+        let capture = if practice {
+            matches!(self.step, 9 | 28 | 66 | 87 | 113 | 166 | 208)
+        } else {
+            (!borrowing && !conflict)
+                || (conflict && matches!(self.step, 35 | 48 | 61 | 82 | 98 | 113 | 155))
                 || matches!(
                     self.step,
                     3 | 21 | 37 | 50 | 68 | 96 | 124 | 172 | 216 | 236 | 288
-                ))
-        {
+                )
+        };
+        if self.step <= self.last && capture {
             ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::new(self.step)));
         }
         self.step += 1;
@@ -753,6 +935,28 @@ impl eframe::App for Replay {
 fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
     let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
         &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if scenario == Scenario::Practice {
+        &[
+            (12, "今天跳过"),
+            (70, "继续复练"),
+            (92, "提交验收"),
+            (118, "回到代码"),
+            (141, "提交验收"),
+            (178, "继续学习"),
+        ]
+    } else if matches!(scenario, Scenario::Conflict | Scenario::ConflictSmall) {
+        &[
+            (3, "提交验收"),
+            (23, "共享借用 · 第"),
+            (36, "可变冲突 · 第"),
+            (49, "后续使用 · 第"),
+            (62, "看借用演示"),
+            (100, "给我一点提示"),
+            (126, "提交验收"),
+            (186, "提交验收"),
+            (221, "立即复练"),
+            (252, "提交验收"),
+        ]
     } else if matches!(scenario, Scenario::Borrow | Scenario::BorrowSmall) {
         &[
             (23, "移走 · 第"),

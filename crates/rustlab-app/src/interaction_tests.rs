@@ -953,10 +953,10 @@ fn replacing_a_completion_with_a_stop_drops_progress_and_restarts_timeout() -> R
 #[test]
 fn borrow_trace_links_expire_after_edit_and_preserve_the_cursor_on_return() -> Result<()> {
     let mut s = Session::new("move-links")?;
-    s.app.begin_preview()?;
+    s.app.load_lesson(BORROWING, Mode::Sample)?;
     s.app.run.tab = 1;
     s.app.run.checked_sources = s.app.work.files.clone();
-    let site = |line: usize, column| runner::MoveSite {
+    let site = |line: usize, column| runner::Site {
         line,
         column,
         source: s.app.work.files[MAIN]
@@ -965,14 +965,14 @@ fn borrow_trace_links_expire_after_edit_and_preserve_the_cursor_on_return() -> R
             .unwrap()
             .to_owned(),
     };
-    let trace = runner::MoveTrace {
+    let trace = runner::Trace::Move(runner::MoveTrace {
         binding: Some(site(6, 9)),
         moved: site(7, 23),
         reused: site(8, 29),
-    };
+    });
     assert!(trace.matches_source(&s.app.work.files[MAIN]));
     assert!(!trace.matches_source(&format!("\n{}", s.app.work.files[MAIN])));
-    s.app.run.movements.insert(0, Box::new(trace));
+    s.app.run.traces.insert(0, Box::new(trace));
     s.app.run.diagnostics.push(Problem {
         file: MAIN.into(),
         line: 8,
@@ -1014,9 +1014,9 @@ fn borrow_trace_links_expire_after_edit_and_preserve_the_cursor_on_return() -> R
 }
 
 #[test]
-fn preview_practice_preserves_course_state_and_independent_drafts() -> Result<()> {
+fn practice_preserves_course_state_and_independent_drafts() -> Result<()> {
     let mut s = Session::new("archive-draft")?;
-    s.app.begin_preview()?;
+    s.app.load_lesson(BORROWING, Mode::Sample)?;
     assert_eq!(s.app.mode, Mode::Sample);
     assert_eq!(s.app.work.key, "03-05-demo");
     assert!(s.app.load_lesson(BORROWING, Mode::Practice).is_err());
@@ -1050,7 +1050,7 @@ fn preview_practice_preserves_course_state_and_independent_drafts() -> Result<()
     s.point_and_click("继续复练");
     s.wait(20);
     let mut s = s.restart()?;
-    s.app.begin_preview()?;
+    s.app.load_lesson(BORROWING, Mode::Practice)?;
     assert_eq!(s.app.mode, Mode::Practice);
     assert_eq!(s.app.state.current, 60);
     assert_eq!(s.app.state.recent, last);
@@ -1072,7 +1072,7 @@ fn practice_reminder_is_local_optional_and_never_duplicates() -> Result<()> {
     let mut s = Session::new("archive-day")?;
     s.app.load_lesson(BORROWING, Mode::Task)?;
     s.app.run.log = (0..4)
-        .map(|i| format!("test rustlab_acceptance::title_case_{i} ... ok\n"))
+        .map(|i| format!("test rustlab_acceptance::case_{i} ... ok\n"))
         .collect();
     s.app.finish_test(true)?;
     let today = s.app.db.local_date()?;
@@ -1107,11 +1107,15 @@ fn incomplete_and_toolchain_failures_do_not_grant_credit() -> Result<()> {
     a.finish_test(false)?;
     assert_eq!(a.prog(BORROWING).failures, 0);
     assert!(a.run.cases.is_empty());
-    a.run.log = "test rustlab_acceptance::title_case_0 ... ok\n".into();
+    a.run.log = "test rustlab_acceptance::case_0 ... ok\n".into();
     a.finish_test(true)?;
     assert!(!a.prog(BORROWING).passed);
     assert!(a.state.practices.is_empty());
     assert_eq!(a.run.cases[1], Verdict::Unreported);
+    assert_eq!(a.prog(BORROWING).failures, 0);
+    a.run.log = "error: failed to get dependency".into();
+    a.finish_test(false)?;
+    assert_eq!(a.prog(BORROWING).failures, 0);
     close(a)
 }
 
@@ -1742,5 +1746,239 @@ fn lab_topics_reset_and_reach_their_last_frame() -> Result<()> {
     }
     s.click("栈与堆");
     assert_eq!(s.app.step, 0);
+    close(s.app)
+}
+
+#[test]
+fn three_drafts_and_reminders_survive_restart_without_changing_the_course() -> Result<()> {
+    let mut s = Session::new("three-drafts")?;
+    let lessons = [(24, ARCHIVE), (26, "03-07-processed"), (27, "03-08-body")];
+    for (parent, key) in lessons {
+        assert!(s.app.load_lesson(parent, Mode::Practice).is_err());
+        s.app.load_lesson(parent, Mode::Task)?;
+        let count = s.app.lesson().checks.as_ref().unwrap().cases.len();
+        s.app.run.log = (0..count)
+            .map(|i| format!("test rustlab_acceptance::case_{i} ... ok\n"))
+            .collect();
+        s.app.finish_test(true)?;
+        s.app.state.practices.get_mut(key).unwrap().assigned_on = Some("2000-02-29".into());
+        s.app.current_progress().note = format!("原题 {key}");
+    }
+    assert!(s.app.load_lesson(21, Mode::Practice).is_err());
+    s.app.load_lesson(68, Mode::Task)?;
+    s.app.work.editor.jump(2, 3);
+    s.app.current_progress().note = "继续学习的位置".into();
+    s.wait(16);
+    s.app.persist()?;
+    let position = s.app.work.editor.location();
+    let recent = s.app.state.recent.clone();
+    let saved = s.app.db.history("07-09")?;
+    s.size = vec2(940., 620.) / 1.2;
+    s.ctx.set_zoom_factor(1.2);
+    s.app.navigate(Page::Home);
+    s.wait(22);
+    let skips: Vec<_> = s
+        .labels
+        .iter()
+        .filter(|(l, _)| l == "今天跳过")
+        .map(|(_, r)| r.center())
+        .collect();
+    assert_eq!(skips.len(), 3);
+    assert!(skips[2].y + 16. < s.size.y - 36.);
+    for down in [true, false] {
+        s.button(skips[1], down);
+    }
+    s.wait(6);
+    let mut s = s.restart()?;
+    let today = s.app.db.local_date()?;
+    for (parent, key) in lessons {
+        assert_eq!(s.app.state.practices[key].due(&today), parent != 26);
+        assert!(s.app.state.practices[key].due("2099-01-01"));
+    }
+    s.size = vec2(940., 620.) / 1.2;
+    s.ctx.set_zoom_factor(1.2);
+    s.app.state.reduce_motion = true;
+    set_motion_enabled(&s.ctx, false);
+    s.app.navigate(Page::Review);
+    s.wait(5);
+    let buttons: Vec<_> = s
+        .labels
+        .iter()
+        .filter(|(l, _)| l == "开始复练")
+        .map(|(_, r)| r.center())
+        .collect();
+    assert_eq!(buttons.len(), 3);
+    for down in [true, false] {
+        s.button(buttons[1], down);
+    }
+    s.wait(3);
+    assert_eq!(s.app.work.key, "03-07-processed");
+    for (parent, key) in lessons {
+        s.app.load_lesson(parent, Mode::Practice)?;
+        assert_eq!(s.app.active_index(), parent);
+        assert_eq!(s.app.work.key, key);
+        assert_eq!(s.app.guide, 0);
+        assert_eq!(s.app.hint, 0);
+        let draft = format!("// 草稿 {key}\n{}", s.app.lesson().starter);
+        s.app.work.files.insert(MAIN.into(), draft);
+        s.app.work.dirty = true;
+        s.app.current_progress().note = format!("复练 {key}");
+        s.app.work.editor.jump(2, 4);
+        s.wait(4);
+        s.app.hint = 2;
+        s.app.guide = 1;
+        assert_eq!(s.app.work.editor.location(), (2, 4));
+        s.app.persist()?;
+    }
+    let mut s = s.restart()?;
+    for (parent, key) in lessons {
+        s.app.load_lesson(parent, Mode::Practice)?;
+        s.wait(8);
+        assert_eq!(s.app.work.editor.location(), (2, 4));
+        assert_eq!(s.app.current_progress().note, format!("复练 {key}"));
+        assert_eq!(s.app.prog(parent).note, format!("原题 {key}"));
+        assert_eq!(
+            s.app.work.files[MAIN],
+            format!("// 草稿 {key}\n{}", s.app.lesson().starter)
+        );
+        s.app.compare();
+        assert!(s.app.comparison.is_some());
+        s.app.compare();
+        let original_history = s.app.db.history(&s.app.lessons[parent].id())?;
+        let draft = s.app.work.files.clone();
+        s.app.replace(None)?;
+        assert_eq!(s.app.work.files[MAIN], s.app.lesson().starter);
+        let backup = s.app.db.history(key)?[0].0;
+        s.app.replace(Some(backup))?;
+        assert_eq!(s.app.work.files, draft);
+        assert_eq!(
+            s.app.db.history(&s.app.lessons[parent].id())?,
+            original_history
+        );
+        assert_eq!(s.app.total(), 3);
+        assert_eq!(s.app.state.current, 68);
+        assert_eq!(s.app.state.recent, recent);
+    }
+    s.app.open(s.app.state.current);
+    s.wait(12);
+    assert_eq!(s.app.work.key, "07-09");
+    assert_eq!(s.app.work.editor.location(), position);
+    assert_eq!(s.app.current_progress().note, "继续学习的位置");
+    assert_eq!(s.app.db.history("07-09")?, saved);
+    close(s.app)
+}
+
+#[test]
+fn diagnostics_expand_one_at_a_time_and_remember_the_choice_on_return() -> Result<()> {
+    let mut s = Session::new("more-errors")?;
+    s.app.load_lesson(0, Mode::Free)?;
+    s.app.run.checked_sources = s.app.work.files.clone();
+    s.app.run.tab = 1;
+    s.app.run.expanded = true;
+    for (error, code, message) in [(false, "unused", "警告内容"), (true, "E0308", "类型错误")]
+    {
+        s.app.run.diagnostics.push(Problem {
+            file: MAIN.into(),
+            line: 2,
+            column: 5,
+            end_line: 2,
+            end_column: 9,
+            error,
+            code: code.into(),
+            message: message.into(),
+        });
+    }
+    s.wait(20);
+    s.center("类型错误");
+    assert!(!s.labels.iter().any(|(l, _)| l == "警告内容"));
+    s.point_and_click("展开详情");
+    s.wait(5);
+    s.center("警告内容");
+    assert!(!s.labels.iter().any(|(l, _)| l == "类型错误"));
+    s.point_and_click("原始输出");
+    assert_eq!(s.app.run.tab, 0);
+    s.point_and_click("诊断 2");
+    s.wait(14);
+    s.center("警告内容");
+    s.point_and_click("收起详情");
+    assert!(
+        !s.labels
+            .iter()
+            .any(|(l, _)| l == "警告内容" || l == "类型错误")
+    );
+    close(s.app)
+}
+
+#[test]
+#[ignore = "uses real Cargo to drive the native editor's problem links"]
+fn language_diagnostics_preserve_input_and_link_the_exact_sites() -> Result<()> {
+    let source = "fn main() {\n    let count: usize =\n        \"文字\";\n}\n";
+    let mut s = Session::editing("linked-types", source)?;
+    s.app.state.offline = true;
+    s.ctx.set_zoom_factor(1.2);
+    s.size = vec2(940., 620.) / 1.2;
+    set_motion_enabled(&s.ctx, false);
+    assert!(!tests::perform(&mut s.app, Action::Check)?);
+    s.wait(8);
+    s.center("这里需要 usize，实际得到的是 &str。");
+    s.type_text("//");
+    assert!(s.code().starts_with("//fn main()"));
+    s.wait(2);
+    s.center("源码已修改，请重新检查");
+    assert!(!s.labels.iter().any(|(l, _)| l.starts_with("实际值 ·")));
+    s.key(Modifiers::CTRL, Key::Z);
+    s.wait(3);
+    assert_eq!(s.code(), source);
+    s.point_and_click("类型要求 · 第 2 行");
+    assert_eq!(s.app.work.editor.location(), (2, 16));
+    s.point_and_click("实际值 · 第 3 行");
+    assert_eq!(s.app.work.editor.location(), (3, 9));
+
+    let conflict = "fn main() {\n    let mut n = 0;\n    let a = &mut n;\n    let b = &mut n;\n    *a += *b;\n}\n";
+    s.key(Modifiers::CTRL, Key::A);
+    s.tick(vec![Event::Paste(conflict.into())]);
+    assert_eq!(s.code(), conflict);
+    assert!(!tests::perform(&mut s.app, Action::Check)?);
+    s.wait(5);
+    for (link, line) in [
+        ("首次借用 · 第 3 行", 3),
+        ("再次借用 · 第 4 行", 4),
+        ("后续使用 · 第 5 行", 5),
+    ] {
+        s.point_and_click(link);
+        assert_eq!(s.app.work.editor.location().0, line);
+    }
+    s.point_and_click("看借用演示");
+    assert_eq!((s.app.page, s.app.topic), (Page::Lab, 3));
+    s.key(Modifiers::ALT, Key::ArrowLeft);
+    s.wait(4);
+    assert_eq!(s.code(), conflict);
+    assert_eq!(s.app.work.editor.location().0, 5);
+    assert_eq!(s.app.run.tab, 1);
+    close(s.app)
+}
+
+#[test]
+fn previously_completed_lessons_are_manual_only_even_after_a_retry() -> Result<()> {
+    let mut s = Session::new("manual-practices")?;
+    for idx in [BORROWING, CLEAR_TITLE, 27] {
+        s.app.load_lesson(idx, Mode::Task)?;
+        s.app.current_progress().mark(true);
+        let count = s.app.lesson().checks.as_ref().unwrap().cases.len();
+        s.app.run.log = (0..count)
+            .map(|i| format!("test rustlab_acceptance::case_{i} ... ok\n"))
+            .collect();
+        s.app.finish_test(true)?;
+    }
+    assert!(s.app.state.practices.is_empty());
+    let mut s = s.restart()?;
+    assert!(!s.labels.iter().any(|(l, _)| l == "今日复练"));
+    s.app.navigate(Page::Review);
+    s.wait(20);
+    assert_eq!(s.labels.iter().filter(|(l, _)| l == "开始复练").count(), 3);
+    s.point_and_click("开始复练");
+    s.wait(10);
+    assert_eq!(s.app.mode, Mode::Practice);
+    assert!(!s.app.state.practices[ARCHIVE].due("2099-12-31"));
     close(s.app)
 }

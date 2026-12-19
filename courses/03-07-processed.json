@@ -1,0 +1,12 @@
+{
+  "stage": 3,
+  "number": 7,
+  "title": "替换处理完成的标题",
+  "goal": "把标题改成「已处理」，同时返回原来标题的 UTF-8 字节数。",
+  "explanation": "先想一想，替换完成后还能通过标题读到旧内容吗？只需要保留原来的长度。中文字符往往占用多个字节。",
+  "example": "fn main() {\n    println!(\"{}\", \"学习\".len());\n}\n",
+  "starter": "fn mark_processed(title: &mut String) -> usize {\n    todo!(\"完成复练\")\n}\n\nfn main() {\n    let mut title = String::from(\"学习\");\n    let bytes = mark_processed(&mut title);\n    println!(\"{bytes} / {title}\");\n}\n",
+  "solution": "fn mark_processed(title: &mut String) -> usize {\n    let before = title.len();\n    *title = String::from(\"已处理\");\n    before\n}\n\nfn main() {\n    let mut title = String::from(\"学习\");\n    let bytes = mark_processed(&mut title);\n    println!(\"{bytes} / {title}\");\n}\n",
+  "assessment": "Processed",
+  "hint": "先用 len 保存字节数，再给 *title 赋新值。也可以先清空，再写入「已处理」。"
+}

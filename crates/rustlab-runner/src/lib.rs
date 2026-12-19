@@ -33,65 +33,8 @@ pub struct Request {
     pub args: Vec<String>,
 }
 
-/// One line that rustc explicitly relates to a move. Keep the compiler's
-/// excerpt so a frontend can verify the location against its source snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MoveSite {
-    pub line: usize,
-    pub column: usize,
-    pub source: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MoveTrace {
-    pub binding: Option<MoveSite>,
-    pub moved: MoveSite,
-    pub reused: MoveSite,
-}
-
-impl MoveTrace {
-    fn parse(spans: &[serde_json::Value], primary: &serde_json::Value) -> Option<Self> {
-        let file = primary["file_name"].as_str()?;
-        let site = |span: &serde_json::Value| {
-            if span["file_name"].as_str()? != file || span["line_start"] != span["line_end"] {
-                return None;
-            }
-            let line = usize::try_from(span["line_start"].as_u64()?).ok()?;
-            let column = usize::try_from(span["column_start"].as_u64()?).ok()?;
-            let source = span["text"][0]["text"].as_str()?.to_owned();
-            (line > 0 && column > 0 && column <= source.chars().count()).then_some(MoveSite {
-                line,
-                column,
-                source,
-            })
-        };
-        let mut moves = spans.iter().filter(|s| s["label"] == "value moved here");
-        let moved = site(moves.next()?)?;
-        if moves.next().is_some() || !primary["label"].as_str()?.contains("after move") {
-            return None;
-        }
-        let binding = spans
-            .iter()
-            .find(|s| {
-                s["label"]
-                    .as_str()
-                    .is_some_and(|l| l.starts_with("move occurs because "))
-            })
-            .and_then(site);
-        Some(Self {
-            binding,
-            moved,
-            reused: site(primary)?,
-        })
-    }
-
-    pub fn matches_source(&self, source: &str) -> bool {
-        self.binding
-            .iter()
-            .chain([&self.moved, &self.reused])
-            .all(|site| source.lines().nth(site.line - 1) == Some(site.source.as_str()))
-    }
-}
+mod trace;
+pub use trace::{Conflict, MoveTrace, Site, Trace};
 
 #[derive(Debug)]
 pub enum Event {
@@ -106,7 +49,7 @@ pub enum Event {
         error: bool,
         code: String,
         message: String,
-        movement: Option<Box<MoveTrace>>,
+        trace: Option<Box<Trace>>,
     },
     Finished {
         success: bool,
@@ -287,11 +230,7 @@ fn cargo_message(line: &str) -> Option<Message> {
                     error: msg["level"] == "error",
                     code: code.to_owned(),
                     message: title.to_owned(),
-                    movement: if code == "E0382" {
-                        MoveTrace::parse(spans, span).map(Box::new)
-                    } else {
-                        None
-                    },
+                    trace: Trace::parse(code, spans, span).map(Box::new),
                 })
             });
             Some(Message::Compiler(diagnostic, rendered))

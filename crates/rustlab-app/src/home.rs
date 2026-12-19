@@ -44,7 +44,10 @@ impl App {
         let idx = self.state.current;
         let visited = self.prog(idx).visited;
         let lesson = &self.lessons[idx];
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 238.), Sense::hover());
+        // Leave room for all three reminders above the status bar on a
+        // 940 × 620 window at 120%. Keep the banner stable when skipping.
+        let height = (ui.ctx().screen_rect().height() - 324.).clamp(192., 238.);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let narrow = r.width() < 780.;
         let pad = if narrow { 22. } else { 30. };
         let art_width = (r.width() * 0.43).min(470.);
@@ -55,7 +58,7 @@ impl App {
         );
         let reveal = 1. - (1. - (age / motion::ART_TIME).min(1.)).powi(3);
         artwork(ui, art, reveal);
-        let mut content = r.shrink2(vec2(pad, 27.));
+        let mut content = r.shrink2(vec2(pad, (height - 160.).clamp(15., 27.)));
         content.max.x = art.left() + 5.;
         let mut go = false;
         // The banner already owns its full rectangle. Laying out its text must
@@ -83,7 +86,7 @@ impl App {
                 .truncate(),
             )
             .on_hover_text(&lesson.goal);
-            ui.add_space(13.);
+            ui.add_space((height - 186.).clamp(5., 13.));
             ui.horizontal(|ui| {
                 go = primary(
                     ui,

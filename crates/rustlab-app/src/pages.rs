@@ -362,12 +362,22 @@ impl App {
             return;
         }
         section(ui, "编译错误实验");
+        if self.topic == 3 {
+            caption(
+                ui,
+                "先读完切片，再修改原字符串。用 03-07 验证字节数和清空后的标题。",
+            );
+            if secondary(ui, "在 03-07 中练习借用   →").clicked() {
+                self.nav.send(Intent::Load(CLEAR_TITLE, Mode::Task));
+            }
+            return;
+        }
         caption(
             ui,
             "对照预设演示后，打开 03-05 的错误示例，修改代码并实际运行，验证你的修复。",
         );
         if secondary(ui, "在 03-05 中动手修复 E0382   →").clicked() {
-            self.nav.send(Intent::Load(24, Mode::Sample));
+            self.nav.send(Intent::Load(BORROWING, Mode::Sample));
         }
     }
     fn projects(&mut self, ui: &mut Ui) {

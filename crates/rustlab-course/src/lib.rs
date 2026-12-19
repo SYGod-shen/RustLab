@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 mod advanced;
+mod checks;
 mod intermediate;
-mod title_checks;
-pub use title_checks::{TitleChecks, Verdict};
+pub use checks::{Assessment, Case, CheckSet, Field, Observation, Verdict};
 
 pub const STAGES: [&str; 12] = [
     "初识 Rust 与 Cargo",
@@ -47,23 +47,52 @@ pub struct Lesson {
     pub starter: String,
     pub solution: String,
     pub tests: String,
-    pub title_checks: Option<TitleChecks>,
+    pub assessment: Option<Assessment>,
+    #[serde(skip)]
+    pub checks: Option<CheckSet>,
     pub hint: String,
     pub deps: String,
     pub files: BTreeMap<String, String>,
 }
-pub fn archive_practice() -> anyhow::Result<Lesson> {
-    let mut lesson: Lesson =
-        serde_json::from_str(include_str!("../../../courses/03-05-archive.json"))?;
-    lesson.prepare_checks()?;
-    lesson.validate()?;
-    Ok(lesson)
+/// Stable keys keep projects and snapshots separate from course credit.
+pub fn practices() -> anyhow::Result<BTreeMap<usize, (&'static str, Lesson)>> {
+    let mut result = BTreeMap::new();
+    for (key, data) in [
+        (
+            "03-05-archive",
+            include_str!("../../../courses/03-05-archive.json"),
+        ),
+        (
+            "03-07-processed",
+            include_str!("../../../courses/03-07-processed.json"),
+        ),
+        (
+            "03-08-body",
+            include_str!("../../../courses/03-08-body.json"),
+        ),
+    ] {
+        let mut lesson: Lesson = serde_json::from_str(data)?;
+        lesson.prepare_checks()?;
+        lesson.validate()?;
+        anyhow::ensure!(
+            key.starts_with(&format!("{}-", lesson.id())) && lesson.checks.is_some(),
+            "复练编号或用例不符"
+        );
+        let parent = usize::from(lesson.stage - 1) * 10 + usize::from(lesson.number - 1);
+        anyhow::ensure!(
+            result.insert(parent, (key, lesson)).is_none(),
+            "复练编号重复"
+        );
+    }
+    Ok(result)
 }
 impl Lesson {
     fn prepare_checks(&mut self) -> anyhow::Result<()> {
-        if let Some(spec) = &self.title_checks {
+        if let Some(kind) = self.assessment {
             anyhow::ensure!(self.tests.is_empty(), "重复定义验收用例");
+            let spec = kind.build();
             self.tests = spec.source()?;
+            self.checks = Some(spec);
         }
         Ok(())
     }

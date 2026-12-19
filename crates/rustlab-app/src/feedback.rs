@@ -30,24 +30,26 @@ pub(super) fn movement_title(trace: &runner::MoveTrace, end: usize) -> String {
 
 impl App {
     pub(super) fn finish_test(&mut self, success: bool) -> Result<()> {
-        let mut evidence = self.run.log.contains("rustlab_acceptance::");
-        let passed = if let Some(spec) = &self.lesson().title_checks {
+        let (passed, failed) = if let Some(spec) = &self.lesson().checks {
             let results = spec.results(&self.run.log);
-            evidence = results.iter().any(|v| *v != Verdict::Unreported);
             let complete = results.iter().all(|v| *v == Verdict::Passed);
-            if evidence {
+            let failed = results
+                .iter()
+                .any(|v| matches!(v, Verdict::Mismatch(_) | Verdict::Failed));
+            if results.iter().any(|v| *v != Verdict::Unreported) {
                 self.run.cases = results;
                 self.run.tab = RESULTS;
                 self.run.reset_scroll = true;
             }
-            success && evidence && complete
+            (success && complete, failed)
         } else {
-            success
-                && self
-                    .run
-                    .log
-                    .lines()
-                    .any(|l| l.contains("rustlab_acceptance::") && l.trim_end().ends_with("ok"))
+            let mut outcomes = self
+                .run
+                .log
+                .lines()
+                .filter(|l| l.starts_with("test rustlab_acceptance::"));
+            let passed = success && outcomes.clone().any(|l| l.trim_end().ends_with(" ok"));
+            (passed, outcomes.any(|l| l.trim_end().ends_with(" FAILED")))
         };
         self.run.result = Some(passed);
         let repeated = self.current_progress().passed;
@@ -56,7 +58,7 @@ impl App {
             .diagnostics
             .iter()
             .any(|d| d.error && self.run.checked_sources.contains_key(&d.file));
-        if passed || evidence || compile_error {
+        if passed || failed || compile_error {
             self.current_progress().mark(passed);
         }
         if passed {
@@ -69,11 +71,11 @@ impl App {
                     self.toast("复练已完成，原题进度保持不变");
                 }
             } else {
-                if self.state.current == BORROWING && !repeated {
+                if !repeated && let Some(&(key, _)) = self.practices.get(&self.state.current) {
                     let date = self.db.local_date()?;
                     self.state
                         .practices
-                        .entry(ARCHIVE.into())
+                        .entry(key.into())
                         .or_default()
                         .assigned_on = Some(date);
                 }
@@ -88,67 +90,98 @@ impl App {
     }
 
     pub(super) fn practice_offer(&mut self, ui: &mut Ui, home: bool) {
-        if !self.prog(BORROWING).passed {
+        let today = if home {
+            ui.ctx().request_repaint_after(Duration::from_secs(60));
+            let Ok(today) = self.db.local_date() else {
+                return;
+            };
+            Some(today)
+        } else {
+            None
+        };
+        let visible: Vec<_> = self
+            .practices
+            .iter()
+            .filter_map(|(&idx, &(key, ref lesson))| {
+                let status = self.state.practices.get(key);
+                if !self.prog(idx).passed
+                    || today
+                        .as_deref()
+                        .is_some_and(|day| !status.is_some_and(|p| p.due(day)))
+                {
+                    return None;
+                }
+                let done = status.is_some_and(|p| p.progress.passed);
+                let label = if done {
+                    "再次复练"
+                } else if status.is_some_and(|p| p.progress.visited) {
+                    "继续复练"
+                } else {
+                    "开始复练"
+                };
+                Some((idx, key, lesson, label, done))
+            })
+            .collect();
+        if visible.is_empty() {
             return;
         }
-        let status = self.state.practices.get(ARCHIVE);
-        let done = status.is_some_and(|p| p.progress.passed);
-        let pending = status.is_some_and(|p| p.progress.visited && !done);
-        if home {
-            ui.ctx().request_repaint_after(Duration::from_secs(60));
-            if !self
-                .db
-                .local_date()
-                .ok()
-                .is_some_and(|today| status.is_some_and(|p| p.due(&today)))
-            {
-                return;
-            }
-        }
+
         let colors = palette(ui.ctx());
-        let label = if done {
-            "再次复练"
-        } else if pending {
-            "继续复练"
-        } else {
-            "开始复练"
-        };
-        card(ui)
-            .inner_margin(Margin::symmetric(13, 9))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    pill(
-                        ui,
-                        if home {
-                            "今日复练"
-                        } else if done {
-                            "复练已完成"
-                        } else {
-                            "换题复练"
-                        },
-                        colors.accent,
-                    );
-                    ui.label(txt("03-05   识别已归档任务", 15., colors.text).strong());
-                    if secondary(ui, label).clicked() {
-                        self.nav.send(Intent::Load(BORROWING, Mode::Practice));
-                    }
-                    if home && tab(ui, "今天跳过", false) {
-                        self.attempt(|s| {
-                            let today = s.db.local_date()?;
-                            s.state
-                                .practices
-                                .entry(ARCHIVE.into())
-                                .or_default()
-                                .skipped_on = Some(today);
-                            s.persist()?;
-                            s.toast("已跳过今天的提醒，可从复习中心继续");
-                            Ok(())
+        let mut skip = None;
+        let mut start = None;
+        let ids: Vec<_> = visible.iter().map(|row| row.0).collect();
+        motion::reveal(ui, "practice-list", (home, ids), |ui| {
+            card(ui)
+                .inner_margin(Margin::symmetric(14, 9))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 4.;
+                    ui.horizontal_wrapped(|ui| {
+                        pill(
+                            ui,
+                            if home { "今日复练" } else { "换题复练" },
+                            colors.accent,
+                        );
+                        caption(
+                            ui,
+                            if home {
+                                "跳过后，仍可从复习中心打开。"
+                            } else {
+                                "独立保存草稿，不重复计算课程进度。"
+                            },
+                        );
+                    });
+                    for (idx, key, lesson, label, done) in visible {
+                        ui.push_id(key, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(txt(lesson.id(), 13., colors.muted).monospace());
+                                ui.label(txt(&lesson.title, 15., colors.text).strong());
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if home && tab(ui, "今天跳过", false) {
+                                        skip = Some(key);
+                                    }
+                                    if secondary(ui, label).clicked() {
+                                        start = Some(idx);
+                                    }
+                                    if done {
+                                        pill(ui, "已完成", colors.blue);
+                                    }
+                                });
+                            });
                         });
                     }
                 });
-            });
+        });
         ui.add_space(8.);
+        if let Some(idx) = start {
+            self.nav.send(Intent::Load(idx, Mode::Practice));
+        }
+        if let (Some(key), Some(day)) = (skip, today) {
+            self.attempt(|s| {
+                s.state.practices.entry(key.into()).or_default().skipped_on = Some(day);
+                s.persist()
+            });
+        }
     }
 
     pub(super) fn sample_hint(&mut self, ui: &mut Ui) {
@@ -201,7 +234,7 @@ impl App {
 
     pub(super) fn case_results(&mut self, ui: &mut Ui) {
         let colors = palette(ui.ctx());
-        let Some(spec) = self.lesson().title_checks.as_ref() else {
+        let Some(spec) = self.lesson().checks.as_ref() else {
             return;
         };
         let cases = &self.run.cases;
@@ -242,8 +275,10 @@ impl App {
                     if secondary(ui, "继续学习").clicked() {
                         next = Some(Intent::Open(self.state.current));
                     }
-                } else if secondary(ui, "立即复练").clicked() {
-                    next = Some(Intent::Load(BORROWING, Mode::Practice));
+                } else if self.practices.contains_key(&self.active_index())
+                    && secondary(ui, "立即复练").clicked()
+                {
+                    next = Some(Intent::Load(self.active_index(), Mode::Practice));
                 }
             } else {
                 focus = secondary(ui, "回到代码").clicked();
@@ -252,40 +287,53 @@ impl App {
             }
         });
         if !success {
-            let text = match cases.iter().position(|v| *v != Verdict::Passed) {
-                Some(i) => match cases[i] {
-                    Verdict::Mismatch(_) if spec.cases[i].0.is_empty() => {
-                        "空标题没有标签，应该返回 false。"
-                    }
-                    Verdict::Mismatch(true) if practice => {
-                        "有 [归档] 就够了吗？看看标签后面还有没有文字。"
-                    }
-                    Verdict::Mismatch(false) if practice => {
-                        "标题末尾正好是 [归档]，为什么没有被识别？"
-                    }
-                    Verdict::Mismatch(true) if spec.cases[i].0.contains("[紧急]") => {
-                        "这条标题包含 [紧急]，但标记在开头吗？"
-                    }
-                    Verdict::Mismatch(true) => "这个标题没有 [紧急] 标记，为什么返回了 true？",
-                    Verdict::Mismatch(false) => "标题开头就是 [紧急]，为什么没有被识别？",
-                    Verdict::Failed => "用例执行失败，未取得返回值。请查看原始输出中的报错。",
-                    _ => "没有收到完整的测试结果，请查看原始输出。",
-                },
-                None => "课程用例已通过，但仍有其他测试或构建错误。请查看原始输出。",
+            let text = if let Some(i) = cases.iter().position(|v| matches!(v, Verdict::Mismatch(_)))
+            {
+                spec.cases[i].feedback(&cases[i])
+            } else if cases.contains(&Verdict::Failed) {
+                "用例执行异常，未取得可靠的返回值。请查看原始输出。"
+            } else if cases.contains(&Verdict::Unreported) {
+                "未收到完整的测试结果，请查看原始输出。"
+            } else {
+                "课程用例已通过，但仍有其他测试或构建错误。请查看原始输出。"
             };
             ui.label(txt(text, 14., colors.text));
         }
         let mut order: Vec<_> = (0..cases.len()).collect();
-        order.sort_by_key(|&i| cases[i] == Verdict::Passed);
-        let width = ui.available_width().min(720.);
+        order.sort_by_key(|&i| match cases[i] {
+            Verdict::Mismatch(_) => 0,
+            Verdict::Failed => 1,
+            Verdict::Unreported => 2,
+            Verdict::Passed => 3,
+        });
+        let width = ui.available_width().min(800.);
         let compact = width < 465.;
-        let cell = (width * 0.185).max(51.);
-        let columns = [8., width - 3. * cell, width - 2. * cell, width - cell];
-        // Reserve a single compact line per case, using identical column
-        // origins for headers and values even at 120% zoom.
+        let result = (width - if compact { 49. } else { 65. }).max(1.);
+        let columns = [7., result * 0.4, result * 0.7, result];
         ui.spacing_mut().item_spacing.y = 1.;
+        // Allocate by the tallest wrapped cell so Chinese and long Debug
+        // representations never overlap another column or the next record.
         let mut row = |texts: [&str; 4], status: Option<Color32>| {
-            let height = if compact { 20. } else { 23. };
+            let mut height: f32 = if compact { 21. } else { 23. };
+            let cells: Vec<_> = texts
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let limit = columns.get(i + 1).copied().unwrap_or(width) - columns[i] - 5.;
+                    let (font, color) = match (status, i) {
+                        (None, _) => (FontId::proportional(12.), colors.muted),
+                        (Some(_), 0) => (FontId::proportional(13.), colors.text),
+                        (Some(_), 1) => (FontId::monospace(13.), colors.muted),
+                        (Some(c), 2) => (FontId::monospace(13.), c),
+                        (Some(c), _) => (FontId::proportional(13.), c),
+                    };
+                    let cell = ui
+                        .painter()
+                        .layout(text.to_string(), font, color, limit.max(1.));
+                    height = height.max(cell.size().y + 5.);
+                    (cell, color)
+                })
+                .collect();
             let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             if status == Some(colors.red) {
                 ui.painter()
@@ -297,24 +345,9 @@ impl App {
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, 4., colors.raised);
             }
-            for (col, value) in texts.iter().enumerate() {
-                let x = rect.left() + columns[col];
-                let right = rect.left() + columns.get(col + 1).copied().unwrap_or(width) - 3.;
-                let clip = rect.with_min_x(x).with_max_x(right);
-                let (font, color) = match (status, col) {
-                    (None, _) => (FontId::proportional(12.), colors.muted),
-                    (Some(_), 0) => (FontId::proportional(13.), colors.text),
-                    (Some(_), 1) => (FontId::monospace(13.), colors.muted),
-                    (Some(c), 2) => (FontId::monospace(13.), c),
-                    (Some(c), _) => (FontId::proportional(13.), c),
-                };
-                ui.painter().with_clip_rect(clip).text(
-                    pos2(x, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    value,
-                    font,
-                    color,
-                );
+            for (i, (cell, color)) in cells.into_iter().enumerate() {
+                ui.painter()
+                    .galley(pos2(rect.left() + columns[i], rect.top() + 2.), cell, color);
             }
             if status.is_some() {
                 response.on_hover_text(format!(
@@ -323,21 +356,43 @@ impl App {
                 ));
             }
         };
-        row(["输入", "预期", "实际", "结果"], None);
+        let multiple = spec.cases.iter().any(|c| c.fields.len() > 1);
+        row(
+            [
+                if multiple {
+                    "输入 / 检查项"
+                } else {
+                    "输入"
+                },
+                "预期",
+                "实际",
+                "结果",
+            ],
+            None,
+        );
         for i in order {
-            let (input, expected) = &spec.cases[i];
-            let (actual, label, color) = match cases[i] {
-                Verdict::Passed => (expected.to_string(), "通过", colors.accent),
-                Verdict::Mismatch(value) => (value.to_string(), "不符", colors.red),
-                Verdict::Failed => ("—".to_owned(), "异常", colors.red),
-                Verdict::Unreported => ("—".to_owned(), "无结果", colors.muted),
-            };
-            let text = if input.is_empty() {
-                "\"\"".to_owned()
-            } else {
-                input.clone()
-            };
-            row([&text, &expected.to_string(), &actual, label], Some(color));
+            let case = &spec.cases[i];
+            for (j, field) in case.fields.iter().enumerate() {
+                let (actual, label, color) = match &cases[i] {
+                    Verdict::Passed => (field.expected.as_str(), "通过", colors.accent),
+                    Verdict::Mismatch(values) => {
+                        let field = &values[j];
+                        if field.matched {
+                            (field.value.as_str(), "通过", colors.accent)
+                        } else {
+                            (field.value.as_str(), "不符", colors.red)
+                        }
+                    }
+                    Verdict::Failed => ("—", "异常", colors.red),
+                    Verdict::Unreported => ("—", "无结果", colors.muted),
+                };
+                let text = if multiple {
+                    format!("{} · {}", case.input, field.label)
+                } else {
+                    case.input.clone()
+                };
+                row([&text, &field.expected, actual, label], Some(color));
+            }
         }
         if let Some(intent) = next {
             self.nav.send(intent);
