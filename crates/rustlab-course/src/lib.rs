@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path};
 mod advanced;
 mod intermediate;
+mod title_checks;
+pub use title_checks::{TitleChecks, Verdict};
 
 pub const STAGES: [&str; 12] = [
     "初识 Rust 与 Cargo",
@@ -45,11 +47,26 @@ pub struct Lesson {
     pub starter: String,
     pub solution: String,
     pub tests: String,
+    pub title_checks: Option<TitleChecks>,
     pub hint: String,
     pub deps: String,
     pub files: BTreeMap<String, String>,
 }
+pub fn archive_practice() -> anyhow::Result<Lesson> {
+    let mut lesson: Lesson =
+        serde_json::from_str(include_str!("../../../courses/03-05-archive.json"))?;
+    lesson.prepare_checks()?;
+    lesson.validate()?;
+    Ok(lesson)
+}
 impl Lesson {
+    fn prepare_checks(&mut self) -> anyhow::Result<()> {
+        if let Some(spec) = &self.title_checks {
+            anyhow::ensure!(self.tests.is_empty(), "重复定义验收用例");
+            self.tests = spec.source()?;
+        }
+        Ok(())
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         stage: u8,
@@ -144,7 +161,8 @@ pub fn catalog() -> anyhow::Result<Vec<Lesson>> {
     all.extend(intermediate::lessons());
     all.extend(advanced::lessons());
     anyhow::ensure!(all.len() == 120, "课程数量不符");
-    for (i, l) in all.iter().enumerate() {
+    for (i, l) in all.iter_mut().enumerate() {
+        l.prepare_checks()?;
         l.validate()?;
         anyhow::ensure!(
             (l.stage as usize, l.number as usize) == (i / 10 + 1, i % 10 + 1),

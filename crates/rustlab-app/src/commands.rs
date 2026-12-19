@@ -142,11 +142,11 @@ impl App {
                     "",
                     "check cargo",
                 );
-                if self.mode == Mode::Task {
+                if self.mode.submittable() {
                     add(Command::Run(Action::Test), "工作台", "提交验收", "", "test");
                 }
                 if self.mode != Mode::Free {
-                    let index = self.state.current;
+                    let index = self.active_index();
                     if index > 0 {
                         add(
                             Command::Navigate(Intent::Open(index - 1)),

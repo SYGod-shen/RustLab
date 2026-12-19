@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','stop','normal','zoom','lab','narrow')]
+    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','stop','normal','zoom','lab','narrow')]
     [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','stop','normal','zoom','lab','narrow')
 )
 
@@ -41,12 +41,16 @@ try {
                 Write-Output "$field   P95 $p95   P99 $p99   Max $($series[-1])   超过 16.67 ms 共 $slow / $($rows.Count)"
             }
         } else {
-            $count = $counts[$name]
-            for ($i=0; $i -lt $count; $i++) {
+            $indices = if ($name -in 'borrow','borrow-small') {
+                3,21,37,50,68,96,124,172,216,236,288
+            } else {
+                0..($counts[$name]-1)
+            }
+            foreach ($i in $indices) {
                 $file = Get-Item -LiteralPath (Join-Path $dir ('frame-{0:D3}.png' -f $i))
                 if ($file.LastWriteTime -lt $start -or $file.Length -eq 0) { throw "缺少有效回放帧 $($file.FullName)" }
             }
-            Write-Output "$name   $count 帧   $dir"
+            Write-Output "$name   $($indices.Count) 帧   $dir"
         }
     }
 } finally {

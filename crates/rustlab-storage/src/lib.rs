@@ -47,6 +47,23 @@ impl Progress {
         }
     }
 }
+/// Follow-up work never contributes to the 120 course credits or wrong answers.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Practice {
+    pub progress: Progress,
+    pub assigned_on: Option<String>,
+    pub skipped_on: Option<String>,
+}
+
+impl Practice {
+    pub fn due(&self, today: &str) -> bool {
+        !self.progress.passed
+            && self.assigned_on.as_deref().is_some_and(|date| date < today)
+            && self.skipped_on.as_deref() != Some(today)
+    }
+}
+
 /// The preferred sizes, independent of temporary constraints on a small screen.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(default)]
@@ -72,6 +89,7 @@ pub struct WindowPlacement {
 pub struct State {
     pub current: usize,
     pub lessons: BTreeMap<String, Progress>,
+    pub practices: BTreeMap<String, Practice>,
     pub seconds: u64,
     /// Unlike the old always-serialized `lsp: false`, this records an
     /// explicit override. Existing profiles use the new default once.
@@ -97,6 +115,13 @@ pub struct Store {
     pub root: PathBuf,
 }
 impl Store {
+    /// Local ISO calendar dates compare lexicographically, including at DST boundaries.
+    pub fn local_date(&self) -> Result<String> {
+        Ok(self
+            .db
+            .query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?)
+    }
+
     pub fn open(root: PathBuf) -> Result<Self> {
         fs::create_dir_all(&root)?;
         let db = Connection::open(root.join("rustlab.db"))?;

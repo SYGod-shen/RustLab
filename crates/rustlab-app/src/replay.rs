@@ -16,6 +16,8 @@ enum Scenario {
     Zoom,
     Appearance,
     Feedback,
+    Borrow,
+    BorrowSmall,
     Stop,
     Timings,
 }
@@ -34,6 +36,8 @@ impl Scenario {
                 "--strings" => return Self::Strings,
                 "--appearance" => return Self::Appearance,
                 "--feedback" => return Self::Feedback,
+                "--borrow" => return Self::Borrow,
+                "--borrow-small" => return Self::BorrowSmall,
                 "--stop" => return Self::Stop,
                 "--timings" => return Self::Timings,
                 _ => {}
@@ -54,6 +58,8 @@ impl Scenario {
             Self::Zoom => ("zoom-replay", 88),
             Self::Appearance => ("appearance-replay", 404),
             Self::Feedback => ("feedback-replay", 184),
+            Self::Borrow => ("borrow-replay", 288),
+            Self::BorrowSmall => ("borrow-small-replay", 288),
             Self::Stop => ("stop-replay", 60),
             Self::Timings => ("timings", 680),
         }
@@ -63,7 +69,10 @@ impl Scenario {
 pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
     let scenario = Scenario::choose();
     let (folder, last) = scenario.config();
-    let narrow = matches!(scenario, Scenario::Narrow | Scenario::EditorSmall);
+    let narrow = matches!(
+        scenario,
+        Scenario::Narrow | Scenario::EditorSmall | Scenario::BorrowSmall
+    );
     if narrow {
         options.viewport = options.viewport.with_inner_size([940., 620.]);
     }
@@ -144,7 +153,14 @@ impl StudyTask {
                 }
                 app.load_lesson(24, Mode::Sample)?;
                 app.work.editor.jump(1, 1);
-            } else if scenario == Scenario::Feedback {
+            } else if matches!(
+                scenario,
+                Scenario::Feedback | Scenario::Borrow | Scenario::BorrowSmall
+            ) {
+                if scenario == Scenario::BorrowSmall {
+                    app.state.light = true;
+                    app.state.accent = "ice".into();
+                }
                 app.state.offline = true;
                 app.load_lesson(24, Mode::Sample)?;
             } else if scenario == Scenario::Stop {
@@ -357,6 +373,32 @@ impl eframe::App for Replay {
             }
             return;
         }
+        if matches!(self.scenario, Scenario::Borrow | Scenario::BorrowSmall) {
+            match self.step {
+                5 | 109 => key(Modifiers::CTRL, Key::Enter),
+                71 => key(Modifiers::ALT, Key::ArrowLeft),
+                99 | 140 | 184 | 242 => self.app.work.editor.jump(1, 1),
+                101 | 143 | 186 | 244 => key(Modifiers::CTRL, Key::A),
+                104 => raw.events.push(Event::Paste(
+                    self.app
+                        .lesson()
+                        .example
+                        .replace("title: String", "title: &str")
+                        .replace("is_valid_title(title)", "is_valid_title(&title)"),
+                )),
+                145 => raw.events.push(Event::Paste(
+                    self.app
+                        .lesson()
+                        .solution
+                        .replace("starts_with", "contains"),
+                )),
+                188 | 246 => raw
+                    .events
+                    .push(Event::Paste(self.app.lesson().solution.clone())),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
         if self.scenario == Scenario::Feedback {
             match self.step {
                 8 => key(Modifiers::CTRL, Key::Enter),
@@ -539,6 +581,8 @@ impl eframe::App for Replay {
         if matches!(
             self.scenario,
             Scenario::Feedback
+                | Scenario::Borrow
+                | Scenario::BorrowSmall
                 | Scenario::Appearance
                 | Scenario::Stop
                 | Scenario::Editor
@@ -587,6 +631,54 @@ impl eframe::App for Replay {
                 assert!(self.app.run.cancelled);
                 assert_eq!(self.app.notice_kind, NoticeKind::Stopped);
                 assert_eq!(self.app.notice, "操作已停止");
+            }
+        }
+        let borrowing = matches!(self.scenario, Scenario::Borrow | Scenario::BorrowSmall);
+        if borrowing {
+            if matches!(self.step, 12 | 116 | 163 | 207 | 266) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(150),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            match self.step {
+                20 => assert!(!self.app.run.movements.is_empty(), "{}", self.app.run.log),
+                37 => assert_eq!(self.app.work.editor.location().0, 7),
+                50 => assert_eq!(self.app.work.editor.location().0, 8),
+                68 => assert_eq!((self.app.page, self.app.topic), (Page::Lab, 1)),
+                84 => {
+                    assert_eq!(self.app.page, Page::Learn);
+                    assert_eq!(self.app.work.editor.location().0, 8);
+                }
+                96 => assert_eq!(self.app.guide, 1),
+                124 => {
+                    assert!(
+                        self.app.run.log.contains("创建任务：学习 Rust"),
+                        "{}",
+                        self.app.run.log
+                    );
+                    assert!(!self.app.prog(BORROWING).passed);
+                }
+                172 => assert_eq!(
+                    self.app.run.cases.get(1),
+                    Some(&Verdict::Mismatch(true)),
+                    "{}",
+                    self.app.run.log
+                ),
+                216 => assert!(self.app.prog(BORROWING).passed, "{}", self.app.run.log),
+                236 => assert_eq!(self.app.mode, Mode::Practice),
+                282 => {
+                    assert!(
+                        self.app.state.practices[ARCHIVE].progress.passed,
+                        "{}",
+                        self.app.run.log
+                    );
+                    assert_eq!(self.app.total(), 1);
+                }
+                _ => {}
             }
         }
         if self.scenario == Scenario::Feedback {
@@ -639,7 +731,13 @@ impl eframe::App for Replay {
             println!("frame {}  {:?}", self.step, self.app.page);
             self.logged = Some(self.app.page);
         }
-        if self.step <= self.last {
+        if self.step <= self.last
+            && (!borrowing
+                || matches!(
+                    self.step,
+                    3 | 21 | 37 | 50 | 68 | 96 | 124 | 172 | 216 | 236 | 288
+                ))
+        {
             ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::new(self.step)));
         }
         self.step += 1;
@@ -655,6 +753,18 @@ impl eframe::App for Replay {
 fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
     let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
         &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if matches!(scenario, Scenario::Borrow | Scenario::BorrowSmall) {
+        &[
+            (23, "移走 · 第"),
+            (39, "再次使用 · 第"),
+            (51, "看移动演示"),
+            (85, "给我一点提示"),
+            (126, "进入练习"),
+            (150, "提交验收"),
+            (193, "提交验收"),
+            (221, "立即复练"),
+            (252, "提交验收"),
+        ]
     } else if scenario == Scenario::Feedback {
         &[(32, "src/main.rs:"), (57, "进入练习"), (109, "提交验收")]
     } else if scenario == Scenario::Stop {

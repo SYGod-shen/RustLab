@@ -267,6 +267,7 @@ impl App {
             "复习中心",
             "连续两次验收遇到问题的课程会加入错题本，通过后自动移出。",
         );
+        self.practice_offer(ui, false);
         let filters = ["全部记录", "错题本", "已收藏", "学习笔记", "最近学习"];
         ui.horizontal_wrapped(|ui| {
             for (i, title) in filters.iter().enumerate() {

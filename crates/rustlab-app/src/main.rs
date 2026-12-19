@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use anyhow::{Context as _, Result, ensure};
 use egui::*;
-use rustlab_course::{Lesson, MILESTONES, STAGES};
+use rustlab_course::{Lesson, MILESTONES, STAGES, Verdict};
 use rustlab_editor::{Editor, EditorAction, Problem};
 use rustlab_runner::{self as runner, Action, Event as RunEvent, Job, Request};
 use rustlab_storage::{self as store, Files, Progress, State, Store};
@@ -16,6 +16,7 @@ mod catalogue;
 mod commands;
 mod comparison;
 mod editor_bar;
+mod feedback;
 mod home;
 mod motion;
 mod navigation;
@@ -52,8 +53,16 @@ const PAGES: [(Page, &str); 7] = [
 enum Mode {
     Sample,
     Task,
+    Practice,
     Free,
 }
+impl Mode {
+    fn submittable(self) -> bool {
+        matches!(self, Self::Task | Self::Practice)
+    }
+}
+const BORROWING: usize = 24;
+const ARCHIVE: &str = "03-05-archive";
 const MAIN: &str = "src/main.rs";
 const FREE: &str = "fn main() {\n    println!(\"Hello, RustLab!\");\n}\n";
 #[derive(Default)]
@@ -71,6 +80,9 @@ struct Console {
     job: Option<(Action, Job)>,
     log: String,
     diagnostics: Vec<Problem>,
+    movements: std::collections::BTreeMap<usize, Box<runner::MoveTrace>>,
+    cases: Vec<Verdict>,
+    reset_scroll: bool,
     checked_sources: Files,
     result: Option<bool>,
     input: String,
@@ -110,6 +122,7 @@ struct App {
     db: Store,
     state: State,
     lessons: Vec<Lesson>,
+    archive: Lesson,
     page: Page,
     mode: Mode,
     work: Work,
@@ -148,7 +161,14 @@ struct App {
     motion: motion::Motion,
 }
 fn root_dir() -> Result<PathBuf> {
-    if let Some(home) = std::env::var_os("RUSTLAB_HOME") {
+    let preview = cfg!(feature = "preview-0305");
+    // An inherited RUSTLAB_HOME may point at the user's regular installation.
+    let variable = if preview {
+        "RUSTLAB_PREVIEW_HOME"
+    } else {
+        "RUSTLAB_HOME"
+    };
+    if let Some(home) = std::env::var_os(variable).filter(|s| !s.is_empty()) {
         return Ok(home.into());
     }
     Ok(PathBuf::from(
@@ -156,7 +176,11 @@ fn root_dir() -> Result<PathBuf> {
             .or_else(|| std::env::var_os("HOME"))
             .context("找不到用户数据目录")?,
     )
-    .join("RustLab"))
+    .join(if preview {
+        "RustLab-Preview/0.5-03-05"
+    } else {
+        "RustLab"
+    }))
 }
 fn main() -> eframe::Result<()> {
     tracing_subscriber::fmt().with_target(false).init();
@@ -164,7 +188,11 @@ fn main() -> eframe::Result<()> {
         viewport: ViewportBuilder::default()
             .with_inner_size([1320., 840.])
             .with_min_inner_size([940., 620.])
-            .with_title("RustLab  ·  Rust 交互式学习"),
+            .with_title(if cfg!(feature = "preview-0305") {
+                "RustLab  ·  v0.5 试用版  ·  03-05 引用与借用  ·  独立学习档案"
+            } else {
+                "RustLab  ·  Rust 交互式学习"
+            }),
         ..Default::default()
     };
     window::configure(&mut options);
@@ -178,7 +206,12 @@ fn main() -> eframe::Result<()> {
         Box::new(|cc| {
             rustlab_editor::prepare_highlighting(&cc.egui_ctx);
             setup(&cc.egui_ctx);
-            let app = App::new(root_dir()?)?;
+            let mut app = App::new(root_dir()?)?;
+            if cfg!(feature = "preview-0305")
+                && (app.screenshot.is_none() || std::env::var_os("RUSTLAB_SCREEN").is_none())
+            {
+                app.begin_preview()?;
+            }
             set_motion_enabled(&cc.egui_ctx, !app.state.reduce_motion);
             app.colors().install(&cc.egui_ctx);
             window::appearance(
@@ -212,6 +245,7 @@ impl App {
             state,
             search_index: catalogue::index(&lessons),
             lessons,
+            archive: rustlab_course::archive_practice()?,
             page: Page::Home,
             mode: Mode::Sample,
             work: Default::default(),
@@ -275,8 +309,36 @@ impl App {
         }
         Ok(app)
     }
+    fn begin_preview(&mut self) -> Result<()> {
+        let p = self.prog(BORROWING);
+        let mode = if p.passed
+            && self
+                .state
+                .practices
+                .get(ARCHIVE)
+                .is_some_and(|a| a.progress.visited && !a.progress.passed)
+        {
+            Mode::Practice
+        } else if p.visited && !p.demo {
+            Mode::Task
+        } else {
+            Mode::Sample
+        };
+        self.load_lesson(BORROWING, mode)
+    }
+    fn active_index(&self) -> usize {
+        if self.mode == Mode::Practice {
+            BORROWING
+        } else {
+            self.state.current
+        }
+    }
     fn lesson(&self) -> &Lesson {
-        &self.lessons[self.state.current]
+        if self.mode == Mode::Practice {
+            &self.archive
+        } else {
+            &self.lessons[self.state.current]
+        }
     }
     fn colors(&self) -> Palette {
         Palette::new(self.state.light, Accent::from_key(&self.state.accent))
@@ -299,6 +361,14 @@ impl App {
             .unwrap_or_default()
     }
     fn current_progress(&mut self) -> &mut Progress {
+        if self.mode == Mode::Practice {
+            return &mut self
+                .state
+                .practices
+                .entry(ARCHIVE.into())
+                .or_default()
+                .progress;
+        }
         let key = self.lesson().id();
         self.state.lessons.entry(key).or_default()
     }
@@ -324,6 +394,7 @@ impl App {
         match mode {
             Mode::Sample => format!("{id}-demo"),
             Mode::Task => id.to_owned(),
+            Mode::Practice => ARCHIVE.to_owned(),
             Mode::Free => "playground".into(),
         }
     }
@@ -332,6 +403,7 @@ impl App {
         match mode {
             Mode::Task => l.project(&l.starter),
             Mode::Sample => l.project(&l.example),
+            Mode::Practice => self.archive.project(&self.archive.starter),
             Mode::Free => Files::from([
                 ("Cargo.toml".into(),"[package]\nname=\"rustlab-free\"\nversion=\"0.1.0\"\nedition=\"2024\"\n[dependencies]\n[workspace]\n".into()),
                 (MAIN.into(), FREE.into()),
@@ -348,6 +420,12 @@ impl App {
         self.attempt(|s| s.load_lesson(idx, mode));
     }
     fn load_lesson(&mut self, idx: usize, mode: Mode) -> Result<()> {
+        if mode == Mode::Practice {
+            ensure!(
+                idx == BORROWING && self.prog(idx).passed,
+                "请先通过 03-05 练习"
+            );
+        }
         let id = self.lessons[idx].id();
         let key = Self::key_for(&id, mode);
         // A detour through Home or search must not discard a running task,
@@ -366,7 +444,15 @@ impl App {
         };
         let dir = self.db.path(&key);
         let files = store::read_or_install(&dir, &self.defaults(idx, mode))?;
-        let p = self.prog(idx);
+        let p = if mode == Mode::Practice {
+            self.state
+                .practices
+                .get(ARCHIVE)
+                .map(|p| p.progress.clone())
+                .unwrap_or_default()
+        } else {
+            self.prog(idx)
+        };
         let resume = p.visited && p.demo == (mode == Mode::Sample) && mode != Mode::Free;
         let file = if resume && files.contains_key(&p.last_file) {
             p.last_file
@@ -397,7 +483,7 @@ impl App {
             editor,
         };
         self.comparison = None;
-        if self.state.current != idx {
+        if self.active_index() != idx || self.mode != mode {
             self.hint = 0;
             self.guide = 0;
         }
@@ -411,7 +497,9 @@ impl App {
             expanded,
             ..Default::default()
         };
-        if mode != Mode::Free {
+        if mode == Mode::Practice {
+            self.current_progress().visited = true;
+        } else if mode != Mode::Free {
             self.state.current = idx;
             self.stage = idx / 10;
             self.state.recent.retain(|n| *n != idx);
@@ -558,7 +646,7 @@ impl App {
             Action::Probe => self.db.root.clone(),
             Action::Fetch => self.prepare_cache()?,
             Action::Test => {
-                ensure!(self.mode == Mode::Task, "请先进入练习");
+                ensure!(self.mode.submittable(), "请先进入练习");
                 self.reload()?;
                 let check = self.db.root.join("acceptance").join(&self.work.key);
                 let mut files = self.work.files.clone();
@@ -588,6 +676,9 @@ impl App {
             self.run.log.clear();
             self.work.editor.clear_diagnostic();
             self.run.diagnostics.clear();
+            self.run.movements.clear();
+            self.run.cases.clear();
+            self.run.reset_scroll = true;
             self.run.checked_sources.clone_from(&self.work.files);
             self.run.result = None;
             self.run.last_action = Some(action);
@@ -669,16 +760,29 @@ impl App {
                     error,
                     code,
                     message,
-                } => self.run.diagnostics.push(Problem {
-                    file: file.replace('\\', "/"),
-                    line,
-                    column,
-                    end_line,
-                    end_column,
-                    error,
-                    code,
-                    message,
-                }),
+                    movement,
+                } => {
+                    let file = file.replace('\\', "/");
+                    if let Some(trace) = movement
+                        && self
+                            .run
+                            .checked_sources
+                            .get(&file)
+                            .is_some_and(|s| trace.matches_source(s))
+                    {
+                        self.run.movements.insert(self.run.diagnostics.len(), trace);
+                    }
+                    self.run.diagnostics.push(Problem {
+                        file,
+                        line,
+                        column,
+                        end_line,
+                        end_column,
+                        error,
+                        code,
+                        message,
+                    });
+                }
                 RunEvent::Finished { success, cancelled } => {
                     self.run.job = None;
                     self.run.stopping = false;
@@ -721,32 +825,10 @@ impl App {
                     }
                     if !success && !self.run.diagnostics.is_empty() {
                         self.run.tab = 1;
+                        self.run.reset_scroll = true;
                     }
                     if a == Action::Test {
-                        let passed = success
-                            && self.run.log.lines().any(|l| {
-                                l.contains("rustlab_acceptance::") && l.trim_end().ends_with("ok")
-                            });
-                        self.run.result = Some(passed);
-                        let passed_before = self.prog(self.state.current).passed;
-                        if passed
-                            || self.run.log.contains("rustlab_acceptance::")
-                            || !self.run.diagnostics.is_empty()
-                        {
-                            self.current_progress().mark(passed);
-                        }
-                        if passed {
-                            self.attempt(|s| {
-                                s.db.snapshot(&s.work.key, "验收通过", &s.work.files)?;
-                                s.celebrate(passed_before);
-                                Ok(())
-                            });
-                        } else if success {
-                            self.run
-                                .log
-                                .push_str("\n未执行课程验收用例，请检查测试配置。");
-                        }
-                        self.attempt(|s| s.persist());
+                        self.attempt(|s| s.finish_test(success));
                     }
                 }
             }
@@ -1086,8 +1168,20 @@ mod tests {
             "{}",
             a.run.log
         );
+        let movement = a.run.movements.get(&0).context("missing E0382 trace")?;
+        assert_eq!(movement.binding.as_ref().unwrap().line, 6);
+        assert_eq!((movement.moved.line, movement.reused.line), (7, 8));
+        let renamed = format!("\n\n{}", a.lesson().example.replace("title", "heading"));
+        a.work.files.insert(MAIN.into(), renamed);
+        a.work.dirty = true;
+        assert!(!perform(&mut a, Action::Check)?);
+        let trace = &a.run.movements[&0];
+        assert_eq!((trace.moved.line, trace.reused.line), (9, 10));
+        assert!(trace.moved.source.contains("is_valid_heading(heading)"));
         // Repair the actual demonstration before opening the separate exercise.
-        let repaired = a.work.files[MAIN]
+        let repaired = a
+            .lesson()
+            .example
             .replace("title: String", "title: &str")
             .replace("is_valid_title(title)", "is_valid_title(&title)");
         a.work.files.insert(MAIN.into(), repaired.clone());
@@ -1101,12 +1195,61 @@ mod tests {
         assert_eq!(a.work.files[MAIN], a.lesson().starter);
         assert!(!perform(&mut a, Action::Test)?);
         assert!(!a.prog(24).passed);
+        assert_eq!(a.run.cases, [Verdict::Failed; 4], "{}", a.run.log);
         let solution = a.lesson().solution.clone();
+        let mistaken = solution.replace("starts_with", "contains");
+        a.work.files.insert(MAIN.into(), mistaken.clone());
+        a.work.dirty = true;
+        assert!(perform(&mut a, Action::Run)?);
+        assert!(a.run.log.contains("true"));
+        assert!(a.run.cases.is_empty());
+        assert!(!perform(&mut a, Action::Test)?);
+        assert_eq!(
+            a.run.cases,
+            [
+                Verdict::Passed,
+                Verdict::Mismatch(true),
+                Verdict::Passed,
+                Verdict::Passed
+            ],
+            "{}",
+            a.run.log
+        );
+        assert_eq!(a.run.tab, feedback::RESULTS);
+        assert!(a.prog(BORROWING).review());
+        assert_eq!(fs::read_to_string(a.work.dir.join(MAIN))?, mistaken);
         a.work.files.insert(MAIN.into(), solution.clone());
         a.work.dirty = true;
         assert!(perform(&mut a, Action::Test)?, "{}", a.run.log);
         assert!(a.prog(24).passed);
+        assert!(!a.prog(24).review());
+        assert_eq!(a.run.cases, [Verdict::Passed; 4]);
+        assert_eq!(
+            a.state.practices[ARCHIVE].assigned_on,
+            Some(a.db.local_date()?)
+        );
         assert_eq!(fs::read_to_string(a.work.dir.join(MAIN))?, solution);
+        let task_dir = a.work.dir.clone();
+        let snapshots = a.db.history("03-05")?;
+        a.load_lesson(BORROWING, Mode::Practice)?;
+        assert_ne!(a.work.dir, task_dir);
+        let archive = a.lesson().solution.clone();
+        a.work
+            .files
+            .insert(MAIN.into(), archive.replace("ends_with", "contains"));
+        a.work.dirty = true;
+        assert!(!perform(&mut a, Action::Test)?);
+        assert_eq!(a.run.cases[1], Verdict::Mismatch(true));
+        assert_eq!(a.prog(BORROWING).failures, 0);
+        a.work.files.insert(MAIN.into(), archive);
+        a.work.dirty = true;
+        assert!(perform(&mut a, Action::Test)?, "{}", a.run.log);
+        assert_eq!(a.run.cases, [Verdict::Passed; 5]);
+        assert!(a.db.load()?.practices[ARCHIVE].progress.passed);
+        assert_eq!(a.total(), 1);
+        assert_eq!(a.db.history("03-05")?, snapshots);
+        a.load_lesson(BORROWING, Mode::Task)?;
+        assert_eq!(a.work.files[MAIN], solution);
         assert!(perform(&mut a, Action::Run)?, "{}", a.run.log);
         assert!(a.run.log.contains("true"));
         let output = a.run.log.clone();

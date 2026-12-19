@@ -951,6 +951,171 @@ fn replacing_a_completion_with_a_stop_drops_progress_and_restarts_timeout() -> R
 }
 
 #[test]
+fn borrow_trace_links_expire_after_edit_and_preserve_the_cursor_on_return() -> Result<()> {
+    let mut s = Session::new("move-links")?;
+    s.app.begin_preview()?;
+    s.app.run.tab = 1;
+    s.app.run.checked_sources = s.app.work.files.clone();
+    let site = |line: usize, column| runner::MoveSite {
+        line,
+        column,
+        source: s.app.work.files[MAIN]
+            .lines()
+            .nth(line - 1)
+            .unwrap()
+            .to_owned(),
+    };
+    let trace = runner::MoveTrace {
+        binding: Some(site(6, 9)),
+        moved: site(7, 23),
+        reused: site(8, 29),
+    };
+    assert!(trace.matches_source(&s.app.work.files[MAIN]));
+    assert!(!trace.matches_source(&format!("\n{}", s.app.work.files[MAIN])));
+    s.app.run.movements.insert(0, Box::new(trace));
+    s.app.run.diagnostics.push(Problem {
+        file: MAIN.into(),
+        line: 8,
+        column: 29,
+        end_line: 8,
+        end_column: 34,
+        error: true,
+        code: "E0382".into(),
+        message: "borrow of moved value".into(),
+    });
+    s.wait(20);
+    s.center("title 的所有权已转移，后面又用到了它。");
+    s.point_and_click("创建 · 第 6 行");
+    assert_eq!(s.app.work.editor.location(), (6, 9));
+    s.point_and_click("移走 · 第 7 行");
+    assert_eq!(s.app.work.editor.location(), (7, 23));
+    s.point_and_click("看移动演示");
+    s.wait(18);
+    assert_eq!((s.app.page, s.app.topic), (Page::Lab, 1));
+    s.key(Modifiers::ALT, Key::ArrowLeft);
+    s.wait(18);
+    assert_eq!(s.app.work.editor.location(), (7, 23));
+    assert_eq!(s.app.run.tab, 1);
+    s.point_and_click("给我一点提示");
+    s.wait(15);
+    s.point_and_click("查看实现思路");
+    s.point_and_click("查看改法");
+    s.center("if is_valid_title(&title) {");
+    assert_eq!(s.app.work.files, s.app.run.checked_sources);
+    s.app.work.files.get_mut(MAIN).unwrap().insert(0, '\n');
+    s.wait(3);
+    s.center("源码已修改，请重新检查");
+    assert!(
+        !s.labels
+            .iter()
+            .any(|(l, _)| l.contains("移走 ·") || l.starts_with("src/main.rs:"))
+    );
+    close(s.app)
+}
+
+#[test]
+fn preview_practice_preserves_course_state_and_independent_drafts() -> Result<()> {
+    let mut s = Session::new("archive-draft")?;
+    s.app.begin_preview()?;
+    assert_eq!(s.app.mode, Mode::Sample);
+    assert_eq!(s.app.work.key, "03-05-demo");
+    assert!(s.app.load_lesson(BORROWING, Mode::Practice).is_err());
+    s.app.load_lesson(BORROWING, Mode::Task)?;
+    s.app.current_progress().mark(true);
+    s.app.current_progress().note = "保留原题".into();
+    let original = s.app.work.files.clone();
+    s.app.load_lesson(60, Mode::Sample)?;
+    let last = s.app.state.recent.clone();
+    s.app.navigate(Page::Home);
+    s.wait(20);
+    assert!(!s.labels.iter().any(|(label, _)| label == "今日复练"));
+    s.app.navigate(Page::Review);
+    s.wait(20);
+    s.point_and_click("开始复练");
+    s.wait(20);
+    assert_eq!(s.app.mode, Mode::Practice);
+    assert_eq!(s.app.work.key, ARCHIVE);
+    assert_eq!(s.app.state.current, 60);
+    assert_eq!(s.app.state.recent, last);
+    assert_eq!(s.app.lesson().title, "识别已归档任务");
+    let draft = s.app.work.files[MAIN].replace("todo!(\"判断标题末尾的标签\")", "false");
+    s.app.work.files.insert(MAIN.into(), draft.clone());
+    s.app.work.dirty = true;
+    s.app.current_progress().note = "复练笔记".into();
+    s.app.current_progress().mark(false);
+    s.app.current_progress().mark(false);
+    s.key(Modifiers::ALT, Key::ArrowLeft);
+    s.wait(20);
+    assert_eq!(s.app.page, Page::Review);
+    s.point_and_click("继续复练");
+    s.wait(20);
+    let mut s = s.restart()?;
+    s.app.begin_preview()?;
+    assert_eq!(s.app.mode, Mode::Practice);
+    assert_eq!(s.app.state.current, 60);
+    assert_eq!(s.app.state.recent, last);
+    assert_eq!(s.app.work.files[MAIN], draft);
+    assert_eq!(s.app.current_progress().note, "复练笔记");
+    assert_eq!(s.app.prog(BORROWING).note, "保留原题");
+    assert_eq!(s.app.prog(BORROWING).failures, 0);
+    assert_eq!(s.app.total(), 1);
+    s.wait(20);
+    s.point_and_click("练习");
+    assert_eq!(s.app.work.files, original);
+    assert_eq!(s.app.mode, Mode::Task);
+    assert_eq!(s.app.state.current, BORROWING);
+    close(s.app)
+}
+
+#[test]
+fn practice_reminder_is_local_optional_and_never_duplicates() -> Result<()> {
+    let mut s = Session::new("archive-day")?;
+    s.app.load_lesson(BORROWING, Mode::Task)?;
+    s.app.run.log = (0..4)
+        .map(|i| format!("test rustlab_acceptance::title_case_{i} ... ok\n"))
+        .collect();
+    s.app.finish_test(true)?;
+    let today = s.app.db.local_date()?;
+    assert!(!s.app.state.practices[ARCHIVE].due(&today));
+    s.app.state.practices.get_mut(ARCHIVE).unwrap().assigned_on = Some("2000-01-01".into());
+    s.app.finish_test(true)?;
+    assert_eq!(s.app.state.practices.len(), 1);
+    assert!(s.app.state.practices[ARCHIVE].due(&today));
+    s.app.navigate(Page::Home);
+    s.wait(25);
+    s.center("今日复练");
+    s.point_and_click("今天跳过");
+    let mut s = s.restart()?;
+    assert!(!s.labels.iter().any(|(label, _)| label == "今日复练"));
+    let pending = s.app.state.practices.get_mut(ARCHIVE).unwrap();
+    assert!(!pending.due(&today));
+    assert!(pending.due("2099-01-01"));
+    pending.progress.mark(true);
+    assert!(!pending.due("2099-01-01"));
+    s.app.navigate(Page::Review);
+    s.wait(20);
+    s.center("再次复练");
+    close(s.app)
+}
+
+#[test]
+fn incomplete_and_toolchain_failures_do_not_grant_credit() -> Result<()> {
+    let mut a = app("no-evidence")?;
+    a.state.rust_analyzer = Some(false);
+    a.load_lesson(BORROWING, Mode::Task)?;
+    a.run.log = "没有可用的 Cargo".into();
+    a.finish_test(false)?;
+    assert_eq!(a.prog(BORROWING).failures, 0);
+    assert!(a.run.cases.is_empty());
+    a.run.log = "test rustlab_acceptance::title_case_0 ... ok\n".into();
+    a.finish_test(true)?;
+    assert!(!a.prog(BORROWING).passed);
+    assert!(a.state.practices.is_empty());
+    assert_eq!(a.run.cases[1], Verdict::Unreported);
+    close(a)
+}
+
+#[test]
 fn diagnostic_click_targets_the_file_and_line_and_preserves_source() -> Result<()> {
     let mut s = Session::new("diagnostic-jump")?;
     s.app.load_lesson(24, Mode::Sample)?;

@@ -74,7 +74,7 @@ impl App {
     fn location(&self) -> Location {
         Location {
             page: self.page,
-            lesson: self.state.current,
+            lesson: self.active_index(),
             mode: self.mode,
             guide: self.guide,
             stage: self.stage,
@@ -88,7 +88,7 @@ impl App {
 
     fn revisit(&mut self, location: &Location) {
         if matches!(location.page, Page::Learn | Page::Project)
-            && (self.state.current != location.lesson || self.mode != location.mode)
+            && (self.active_index() != location.lesson || self.mode != location.mode)
         {
             self.attempt(|s| {
                 s.load_lesson(location.lesson, location.mode)?;
@@ -243,7 +243,7 @@ impl App {
         // Mode and lesson changes use the workspace's own content transitions.
         // Keep the header, tabs and panels completely still.
         if before.page == self.page {
-            if self.state.current != before.lesson || self.mode != before.mode {
+            if self.active_index() != before.lesson || self.mode != before.mode {
                 self.nav.forward.clear();
                 ctx.request_repaint();
             }

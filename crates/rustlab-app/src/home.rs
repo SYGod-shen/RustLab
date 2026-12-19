@@ -14,6 +14,7 @@ impl App {
         ui.add_space(9.);
         self.current_course(ui, age);
         ui.add_space(9.);
+        self.practice_offer(ui, true);
         self.overview(ui);
         ui.add_space(13.);
         ui.horizontal(|ui| {
@@ -42,7 +43,7 @@ impl App {
         let colors = palette(ui.ctx());
         let idx = self.state.current;
         let visited = self.prog(idx).visited;
-        let lesson = self.lesson();
+        let lesson = &self.lessons[idx];
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 238.), Sense::hover());
         let narrow = r.width() < 780.;
         let pad = if narrow { 22. } else { 30. };

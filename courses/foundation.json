@@ -292,11 +292,14 @@
   "number": 5,
   "title": "引用与借用",
   "goal": "修复标题校验中的 E0382，然后独立实现紧急任务识别。只有以 [紧急] 开头的标题才返回 true。",
-  "explanation": "**这是故意无法编译的示例。** is_valid_title 接收 String 时拿走了所有权，后面的打印又访问了它。将参数改为 &str，调用时传 &title 即可借用原文。先在示例里试一试，再切换到练习。",
+  "explanation": "**先运行这段会报错的代码。** 看看诊断里标出的两次使用。校验函数只需要读标题，为什么调用后就不能再打印它了？修好示例，再进入练习。",
   "example": "fn is_valid_title(title: String) -> bool {\n    !title.trim().is_empty()\n}\n\nfn main() {\n    let title = String::from(\"学习 Rust\");\n    if is_valid_title(title) {\n        println!(\"创建任务：{}\", title);\n    }\n}",
   "starter": "fn is_urgent(title: &str) -> bool {\n    todo!(\"完成本节需求\")\n}\n\nfn main() {\n    println!(\"{:?}\", is_urgent(\"[紧急] 修复问题\"));\n}\n",
   "solution": "fn is_urgent(title: &str) -> bool {\n    title.starts_with(\"[紧急]\")\n}\n\nfn main() {\n    println!(\"{:?}\", is_urgent(\"[紧急] 修复问题\"));\n}\n",
-  "tests": "    #[test]\n    fn meets_requirement() {\n        assert_eq!(is_urgent(\"[紧急] 修复问题\"), true);\n    }\n    #[test]\n    fn edge_case() {\n        let s=String::from(\"今天[紧急]\");assert!(!is_urgent(&s));assert_eq!(s,\"今天[紧急]\");assert!(!is_urgent(\"\"));assert!(!is_urgent(\"学习 Rust\"));\n    }",
+  "title_checks": {
+    "function": "is_urgent",
+    "cases": [["[紧急] 修复问题", true], ["今天[紧急]", false], ["", false], ["学习 Rust", false]]
+  },
   "hint": "前缀判断可以调用 starts_with。保留借用参数，完成后调用方还能继续使用标题。"
 },
 {

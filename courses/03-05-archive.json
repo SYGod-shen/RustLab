@@ -1,0 +1,15 @@
+{
+  "stage": 3,
+  "number": 5,
+  "title": "识别已归档任务",
+  "goal": "仅当标题以 [归档] 结尾时返回 true。调用方还要打印原标题，请保留它的所有权。",
+  "explanation": "标签的位置很重要。比如「日报[归档]」已经归档，而「[归档] 操作指南」仍是普通任务。先预测一下「清单[归档]草稿」的结果。",
+  "example": "fn main() {\n    let title = String::from(\"日报[归档]\");\n    println!(\"{}\", title);\n}\n",
+  "starter": "fn is_archived(title: &str) -> bool {\n    todo!(\"判断标题末尾的标签\")\n}\n\nfn main() {\n    let title = String::from(\"日报[归档]\");\n    let archived = is_archived(&title);\n    println!(\"{title}：{archived}\");\n}\n",
+  "solution": "fn is_archived(title: &str) -> bool {\n    title.ends_with(\"[归档]\")\n}\n\nfn main() {\n    let title = String::from(\"日报[归档]\");\n    let archived = is_archived(&title);\n    println!(\"{title}：{archived}\");\n}\n",
+  "title_checks": {
+    "function": "is_archived",
+    "cases": [["日报[归档]", true], ["清单[归档]草稿", false], ["", false], ["[归档] 操作指南", false], ["[归档]", true]]
+  },
+  "hint": "检查字符串的末尾可以用 ends_with。它只需要借用标题，也不需要手动计算中文的字节长度。"
+}
