@@ -7,6 +7,7 @@ pub(super) enum Intent {
     Go(Page),
     Open(usize),
     Load(usize, Mode),
+    Demonstrate(usize),
     Search,
     Stage(usize),
     Review(u8),
@@ -37,6 +38,7 @@ pub(super) struct Navigation {
     pub(super) focus_search: bool,
     pub(super) search_composing: bool,
     pub(super) reset_list: bool,
+    pub(super) reset_lab_scroll: bool,
     pub(super) selected_result: Option<usize>,
     pub(super) reveal_result: bool,
 }
@@ -182,6 +184,14 @@ impl App {
                     return;
                 }
                 self.navigate(page);
+            }
+            Intent::Demonstrate(topic) => {
+                self.navigate(Page::Lab);
+                if self.page == Page::Lab {
+                    self.topic = topic;
+                    self.step = 0;
+                    self.nav.reset_lab_scroll = true;
+                }
             }
             Intent::Back | Intent::Forward => {
                 let back = intent == Intent::Back;

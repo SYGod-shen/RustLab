@@ -136,6 +136,13 @@ impl Session {
         self.button(pos, false);
         self.wait(1);
     }
+    // Let a long pointer move settle before pressing inside a scroll area,
+    // so it isn't mistaken for a touch drag.
+    fn point_and_click(&mut self, label: &str) {
+        self.tick(vec![Event::PointerMoved(self.center(label))]);
+        self.wait(5);
+        self.click(label);
+    }
     fn key(&mut self, mut modifiers: Modifiers, key: Key) {
         modifiers.command = modifiers.ctrl;
         let event = |pressed| Event::Key {
@@ -1421,6 +1428,123 @@ fn lifetime_lab_rewinds_and_opens_the_matching_course() -> Result<()> {
     s.wait(20);
     assert_eq!(s.app.state.current, 28);
     assert_eq!(s.app.mode, Mode::Sample);
+    close(s.app)
+}
+
+fn narrow_future() -> Result<Session> {
+    let mut s = Session::new("narrow-future")?;
+    s.click("实验室");
+    s.wait(20);
+    s.ctx.set_zoom_factor(1.2);
+    s.size = vec2(940., 620.) / 1.2;
+    s.wait(18);
+    s.point_and_click("Future");
+    s.wait(18);
+    assert_eq!(s.app.step, 0);
+    assert_eq!(rustlab_visual::course(s.app.topic), Some((9, 1)));
+    Ok(s)
+}
+
+#[test]
+fn narrow_future_controls_and_timeline_fit_at_maximum_zoom() -> Result<()> {
+    let mut s = narrow_future()?;
+    let future = s.app.topic;
+    let left = s.panel("nav").right();
+    for i in 1..=8 {
+        s.point_and_click(&format!("{i:02}"));
+        assert_eq!(s.app.step, i - 1);
+        // All controls and three rows must fit without scrolling. Verify the
+        // visible glyph bounds, including those of the last highlighted cell.
+        assert!((s.center("上一步").y - s.center("下一步").y).abs() < 2.);
+        let top = s.center("步骤").y - 12.;
+        let bottom = s.center("就绪队列").y + 12.;
+        let grid: Vec<_> = s
+            .labels
+            .iter()
+            .filter(|(_, r)| r.left() > left && (top..bottom).contains(&r.center().y))
+            .collect();
+        assert_eq!(
+            grid.len(),
+            4 * 9,
+            "missing timeline cells at step {i}: {grid:?}"
+        );
+        for (n, (label, rect)) in grid.iter().enumerate() {
+            for (other, next) in &grid[n + 1..] {
+                assert!(
+                    !rect.intersects(*next),
+                    "overlap at step {i}: {label} / {other}"
+                );
+            }
+        }
+    }
+    s.center("Ready(42)");
+    s.center(r#"println!("{:?}", f.as_mut().poll(cx));"#);
+    s.point_and_click("上一步");
+    assert_eq!(s.app.step, 6);
+    s.point_and_click("下一步");
+    assert_eq!(s.app.step, 7);
+    s.point_and_click("回到开头");
+    assert_eq!(s.app.step, 0);
+    s.point_and_click("08");
+    assert_eq!(s.app.step, 7);
+    s.point_and_click("Mutex");
+    assert_ne!(s.app.topic, future);
+    assert_eq!(s.app.step, 0);
+    s.point_and_click("播放演示");
+    s.tick_after(vec![], 3.3);
+    assert_eq!(s.app.step, 1);
+    s.point_and_click("Future");
+    assert_eq!((s.app.topic, s.app.step), (future, 0));
+    assert!(!s.app.playback.playing());
+    close(s.app)
+}
+
+#[test]
+fn narrow_future_course_link_restarts_at_top_but_history_keeps_position() -> Result<()> {
+    let mut s = narrow_future()?;
+    let future = s.app.topic;
+    s.point_and_click("06");
+    assert_eq!(s.app.step, 5);
+    s.center("w.wake_by_ref();");
+    let scroll = |s: &mut Session, pos, delta| {
+        s.tick(vec![
+            Event::PointerMoved(pos),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0., delta),
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        s.wait(40);
+    };
+    scroll(&mut s, pos2(360., 330.), -1500.);
+    let open = "打开 09-01 课程示例  →";
+    let before = s.center(open);
+    s.point_and_click(open);
+    s.wait(22);
+    assert_eq!(s.app.page, Page::Learn);
+    assert_eq!(s.app.lesson().id(), "09-01");
+
+    // History navigation should restore the original reading position.
+    s.key(Modifiers::ALT, Key::ArrowLeft);
+    s.wait(22);
+    assert_eq!((s.app.page, s.app.step), (Page::Lab, 5));
+    assert!((s.center(open).y - before.y).abs() < 1.);
+    s.point_and_click(open);
+    s.wait(22);
+    // Opening a lesson explicitly starts a new demonstration at the top.
+    scroll(&mut s, pos2(195., 290.), -240.);
+    s.point_and_click("查看分步演示  →");
+    s.wait(22);
+    assert_eq!(
+        (s.app.page, s.app.topic, s.app.step),
+        (Page::Lab, future, 0)
+    );
+    s.center("播放演示");
+    s.center("建队列");
+    s.center("就绪队列");
+    s.point_and_click("下一步");
+    assert_eq!(s.app.step, 1);
     close(s.app)
 }
 

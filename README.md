@@ -13,12 +13,19 @@
 | v0.1 | [用示例学会 Rust](docs/v0.1-requirements.md) | 运行示例、完成练习、复习错题、导出 [TaskFlow 毕业项目](courses/advanced/README.md) |
 | v0.2 | [交互、外观与学习连续性](docs/v0.2-requirements.md) | [主题与布局](docs/appearance.gif)、[缩放预览](docs/zoom.gif)、[诊断与通过反馈](docs/feedback.gif) |
 | v0.3 | [编辑器与语义补全](docs/v0.3-requirements.md) | [批量编辑与版本对比](docs/editor.gif)、[跨模块补全](docs/semantic.gif)、[字符串成员补全](docs/string-completion.gif) |
+| v0.4 | [交互式教学](docs/v0.4-requirements.md) | [0.4.0 候选版说明](docs/v0.4.0.md) · 所有权与借用对照、八个分步时间轴、中文安装向导 |
 
 第一次体验可以从 **03-05「引用与借用」** 开始。先运行会触发 `E0382` 的示例，尝试借用字符串，再进入练习独立完成紧急任务识别。更多版本说明、原生回放和测试入口见[文档索引](docs/README.md)。
 
 ## 安装与升级
 
-在上方 Windows CI 中打开对应提交的成功运行，登录 GitHub 后从 **Artifacts** 下载 `RustLab-0.4.0-Setup-x64.exe` 和同名 `.sha256` 校验文件。旧版 Releases 中的 ZIP 仍对应原版本。程序未签名，Windows 可能提示未知发布者。请核对来源和运行摘要中的 SHA-256。可选用 PowerShell 的 `Get-FileHash .\RustLab-0.4.0-Setup-x64.exe` 查看本地哈希。
+收到本地候选版时，请使用同一目录中的 `RustLab-0.4.0-Setup-x64.exe` 和同名 `.sha256` 校验文件。也可在 Windows CI 中打开对应提交的成功运行，登录 GitHub 后从 **Artifacts** 获取构建产物。旧版 Releases 中的 ZIP 仍对应原版本。程序未签名，Windows 可能提示未知发布者。请用 PowerShell 7 在下载目录核对本次构建的 SHA-256。
+
+```powershell
+$file = '.\RustLab-0.4.0-Setup-x64.exe'
+$expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
+if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) { throw '安装包校验失败，请重新获取。' }
+```
 
 1. 保存练习并退出 RustLab。双击安装程序，按中文向导选择目录并安装。无需管理员权限，安装程序不会下载 Rust 工具链。
 2. 默认安装在 `%LOCALAPPDATA%\Programs\RustLab`。从官方 v0.3.3 脚本版升级时保留这个目录，向导会复用开始菜单入口。更换目录前请先卸载旧版本。若遇到同名文件或快捷方式冲突，请先确认原文件用途。

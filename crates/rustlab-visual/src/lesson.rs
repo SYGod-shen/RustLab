@@ -18,13 +18,31 @@ impl Lesson {
     pub fn show(&self, ui: &mut Ui, step: usize) {
         let colors = palette(ui.ctx());
         let Frame(line, _, note) = self.frames[step];
+        let compact = ui.available_width() < 650.;
         ui.strong(self.question);
-        caption(ui, "预设示例 · 按列向右读，亮色列对应当前代码。");
+        if compact {
+            // The active line can be far below the controls in a long example.
+            ui.horizontal_wrapped(|ui| {
+                caption(ui, format!("预设示例 · 第 {line:02} 行"));
+                ui.label(
+                    RichText::new(self.lines[line - 1].trim())
+                        .monospace()
+                        .color(colors.accent),
+                );
+            });
+        } else {
+            caption(ui, "预设示例 · 按列向右读，亮色列对应当前代码。");
+        }
         egui::ScrollArea::horizontal()
             .id_salt(self.title)
             .show(ui, |ui| {
                 egui::Grid::new(self.title)
-                    .spacing([12., 6.])
+                    .min_row_height(if compact {
+                        21.
+                    } else {
+                        ui.spacing().interact_size.y
+                    })
+                    .spacing(if compact { [9., 4.] } else { [12., 6.] })
                     .show(ui, |ui| {
                         for row in 0..=3 {
                             if row == 0 {
@@ -54,7 +72,7 @@ impl Lesson {
                     });
             });
         ui.separator();
-        if ui.available_width() < 650. {
+        if compact {
             ui.horizontal_wrapped(|ui| {
                 for (track, value) in self.tracks.iter().zip(self.frames[step].1) {
                     ui.colored_label(colors.accent, format!("{track} · {value}"));

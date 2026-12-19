@@ -1086,7 +1086,19 @@ mod tests {
             "{}",
             a.run.log
         );
+        // Repair the actual demonstration before opening the separate exercise.
+        let repaired = a.work.files[MAIN]
+            .replace("title: String", "title: &str")
+            .replace("is_valid_title(title)", "is_valid_title(&title)");
+        a.work.files.insert(MAIN.into(), repaired.clone());
+        a.work.dirty = true;
+        assert!(perform(&mut a, Action::Run)?, "{}", a.run.log);
+        assert!(a.run.log.contains("创建任务：学习 Rust"), "{}", a.run.log);
+        assert!(!a.run.diagnostics.iter().any(|d| d.code == "E0382"));
+        assert!(!a.prog(24).passed);
+        assert_eq!(fs::read_to_string(a.work.dir.join(MAIN))?, repaired);
         a.load_lesson(24, Mode::Task)?;
+        assert_eq!(a.work.files[MAIN], a.lesson().starter);
         assert!(!perform(&mut a, Action::Test)?);
         assert!(!a.prog(24).passed);
         let solution = a.lesson().solution.clone();

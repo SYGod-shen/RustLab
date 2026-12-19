@@ -39,18 +39,25 @@ impl App {
                         Page::Review => self.review(ui),
                         Page::Settings => self.settings(ui),
                         _ => {
-                            ScrollArea::vertical()
+                            let mut area = ScrollArea::vertical()
                                 .id_salt(format!("page-{:?}", self.page))
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width() - 12.);
-                                    match self.page {
-                                        Page::Home => self.home(ui, age),
-                                        Page::Lab => self.lab(ui),
-                                        Page::Project => self.projects(ui),
-                                        _ => unreachable!(),
-                                    }
-                                });
+                                .auto_shrink([false, false]);
+                            // A course link starts a new demonstration. Back and
+                            // Forward keep the reader's position in the example.
+                            if self.page == Page::Lab
+                                && std::mem::take(&mut self.nav.reset_lab_scroll)
+                            {
+                                area = area.vertical_scroll_offset(0.);
+                            }
+                            area.show(ui, |ui| {
+                                ui.set_width(ui.available_width() - 12.);
+                                match self.page {
+                                    Page::Home => self.home(ui, age),
+                                    Page::Lab => self.lab(ui),
+                                    Page::Project => self.projects(ui),
+                                    _ => unreachable!(),
+                                }
+                            });
                         }
                     }
                 });

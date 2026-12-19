@@ -648,7 +648,7 @@ impl App {
                 ))
                 .clicked()
             {
-                self.topic = if let Some(topic) = preset {
+                let topic = if let Some(topic) = preset {
                     topic
                 } else if l.stage == 8 {
                     6
@@ -661,9 +661,7 @@ impl App {
                         _ => 3,
                     }
                 };
-                self.step = 0;
-                self.playback = Default::default();
-                self.nav.go(Page::Lab);
+                self.nav.send(Intent::Demonstrate(topic));
             }
             ui.add_space(4.);
         }

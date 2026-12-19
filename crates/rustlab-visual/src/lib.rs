@@ -310,6 +310,12 @@ fn controls(ui: &mut Ui, topic: &mut usize, step: &mut usize, player: &mut Playb
     ui.separator();
     let last = TOPICS[*topic].last();
     ui.horizontal_wrapped(|ui| {
+        // Keep both navigation buttons next to the eight checkpoints on
+        // a 940 × 620 window at 120% zoom. Preserve vertical hit targets.
+        if last >= 5 && ui.available_width() < 750. {
+            ui.spacing_mut().button_padding.x = 7.;
+            ui.spacing_mut().item_spacing.x = 5.;
+        }
         let label = if player.playing() {
             "暂停演示"
         } else if *step == last {
