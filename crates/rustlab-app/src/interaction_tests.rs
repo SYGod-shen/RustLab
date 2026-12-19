@@ -3,6 +3,7 @@
 use super::*;
 use egui::containers::panel::PanelState;
 use tests::{app, close};
+mod self_test;
 
 struct Session {
     app: App,

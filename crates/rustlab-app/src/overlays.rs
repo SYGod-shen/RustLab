@@ -13,6 +13,7 @@ pub(super) enum Dialog {
     Commands,
     Reset,
     Restore(i64),
+    Sequence,
 }
 
 #[derive(Clone, Copy)]
@@ -89,6 +90,7 @@ impl App {
         let id = state_id.with(match visible.kind {
             Dialog::Shortcuts => "help",
             Dialog::Commands => "commands",
+            Dialog::Sequence => "sequence-editor",
             _ => "confirm",
         });
         let mut dismiss = visible.kind == Dialog::Shortcuts
@@ -107,15 +109,20 @@ impl App {
             .show(ctx, |ui| {
                 let span = motion::PaintSpan::inside(ui);
                 card(ui).inner_margin(22).show(ui, |ui| {
-                    let width = if visible.kind == Dialog::Commands { 566. } else { 442. };
+                    let width = match visible.kind {
+                        Dialog::Commands => 566.,
+                        Dialog::Sequence => 580.,
+                        _ => 442.,
+                    };
                     ui.set_width((ctx.screen_rect().width() - 100.).clamp(260., width));
                     match visible.kind {
                         Dialog::Commands => {
                             picked = self.command_menu(ui, closing);
                         }
                         Dialog::Shortcuts => {
-                            dismiss |= shortcuts(ui);
+                            dismiss |= shortcuts(ui, self.has_sequence());
                         }
+                        Dialog::Sequence => dismiss |= self.scene_editor(ui, closing),
                         Dialog::Reset | Dialog::Restore(_) => {
                             let reset = visible.kind == Dialog::Reset;
                             section(ui, if reset { "重置当前代码？" } else { "恢复这个快照？" });
@@ -436,7 +443,11 @@ fn status_mark(ui: &Ui, center: Pos2, kind: NoticeKind, amount: f32, color: Colo
     }
 }
 
-fn shortcuts(ui: &mut Ui) -> bool {
+fn shortcuts(ui: &mut Ui, sequence: bool) -> bool {
+    const SEQUENCE: &[(&str, &str)] = &[
+        ("04-10 自测开关 / 运行", "F6 / Ctrl + F6"),
+        ("自测上一步 / 下一步", "Alt + Page Up / Down"),
+    ];
     const GENERAL: &[(&str, &str)] = &[
         ("命令面板", "Ctrl + Shift + P"),
         ("搜索课程", "Ctrl + K"),
@@ -487,7 +498,9 @@ fn shortcuts(ui: &mut Ui) -> bool {
         if compact {
             ui.spacing_mut().interact_size.y = 25.;
         }
-        for &(label, shortcut) in if editor { EDITOR } else { GENERAL } {
+        let extras = if sequence && !editor { SEQUENCE } else { &[] };
+        let rows = if editor { EDITOR } else { GENERAL };
+        for &(label, shortcut) in rows.iter().chain(extras) {
             ui.horizontal(|ui| {
                 ui.label(txt(label, 14., colors.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -497,7 +510,7 @@ fn shortcuts(ui: &mut Ui) -> bool {
         }
     };
     motion::reveal(ui, "shortcuts-page", editor, |ui| {
-        if ui.ctx().screen_rect().height() < 440. {
+        if ui.ctx().screen_rect().height() < if sequence { 580. } else { 440. } {
             ScrollArea::vertical()
                 .max_height((ui.ctx().screen_rect().height() - 132.).max(125.))
                 .show(ui, draw);

@@ -21,6 +21,8 @@ enum Scenario {
     Conflict,
     ConflictSmall,
     Practice,
+    Sequence,
+    SequenceSmall,
     Stop,
     Timings,
 }
@@ -44,6 +46,8 @@ impl Scenario {
                 "--conflict" => return Self::Conflict,
                 "--conflict-small" => return Self::ConflictSmall,
                 "--practice" => return Self::Practice,
+                "--sequence" => return Self::Sequence,
+                "--sequence-small" => return Self::SequenceSmall,
                 "--stop" => return Self::Stop,
                 "--timings" => return Self::Timings,
                 _ => {}
@@ -69,6 +73,8 @@ impl Scenario {
             Self::Conflict => ("conflict-replay", 288),
             Self::ConflictSmall => ("conflict-small-replay", 288),
             Self::Practice => ("practice-replay", 208),
+            Self::Sequence => ("sequence-replay", 480),
+            Self::SequenceSmall => ("sequence-small-replay", 480),
             Self::Stop => ("stop-replay", 60),
             Self::Timings => ("timings", 680),
         }
@@ -85,6 +91,7 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
             | Scenario::BorrowSmall
             | Scenario::ConflictSmall
             | Scenario::Practice
+            | Scenario::SequenceSmall
     );
     if narrow {
         options.viewport = options.viewport.with_inner_size([940., 620.]);
@@ -117,7 +124,13 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
             if !matches!(scenario, Scenario::Semantic | Scenario::Strings) {
                 app.state.rust_analyzer = Some(false);
             }
-            if scenario == Scenario::Zoom {
+            if matches!(scenario, Scenario::Sequence | Scenario::SequenceSmall) {
+                app.state.offline = true;
+                app.state.light = narrow;
+                app.state.reduce_motion = narrow;
+                set_motion_enabled(ctx, !narrow);
+                app.open_sequence_trial()?;
+            } else if scenario == Scenario::Zoom {
                 app.page = Page::Settings;
             } else if scenario == Scenario::Strings {
                 assert!(app.state.analyzer_enabled());
@@ -279,6 +292,20 @@ impl eframe::App for Replay {
                 });
             }
         };
+        if matches!(self.scenario, Scenario::Sequence | Scenario::SequenceSmall) {
+            match self.step {
+                285 => key(Modifiers::CTRL, Key::A),
+                287 => raw
+                    .events
+                    .push(Event::Paste(self.app.lesson().solution.clone())),
+                300 => key(Modifiers::NONE, Key::F6),
+                320 | 380 => key(Modifiers::CTRL, Key::F6),
+                434 if self.scenario == Scenario::SequenceSmall => self.app.edit_scene(false),
+                469 => key(Modifiers::NONE, Key::Escape),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
         if self.scenario == Scenario::Strings {
             match self.step {
                 8 | 152 => raw.events.push(Event::Text(".".into())),
@@ -549,6 +576,40 @@ impl eframe::App for Replay {
             }
         });
         self.app.update(ctx, frame);
+        let sequence = matches!(self.scenario, Scenario::Sequence | Scenario::SequenceSmall);
+        if sequence {
+            self.find_target(ctx);
+            if matches!(self.step, 21 | 193 | 324 | 390) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(120),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            match self.step {
+                10 => assert!(self.app.sequence_visible() && self.app.run.job.is_none()),
+                54 | 105 => self.app.run.sequence.verify_step(2, false),
+                72 => self.app.run.sequence.verify_step(1, false),
+                228 => self.app.run.sequence.verify_step(0, false),
+                265 => self.app.run.sequence.verify_step(1, false),
+                283 => assert!(!self.app.sequence_visible()),
+                318 => {
+                    assert_eq!(self.app.work.files[MAIN], self.app.lesson().solution);
+                    assert!(self.app.sequence_visible());
+                }
+                358 => self.app.run.sequence.verify_step(1, true),
+                429 => self.app.run.sequence.verify_step(2, true),
+                460 => assert_eq!(self.app.dialog, Some(Dialog::Sequence)),
+                480 => {
+                    assert!(self.app.dialog.is_none());
+                    assert_eq!(self.app.total(), 0);
+                    assert_eq!(self.app.prog(sequence::LESSON).failures, 0);
+                }
+                _ => {}
+            }
+        }
         if matches!(self.scenario, Scenario::Semantic | Scenario::Strings) {
             let ed = &self.app.work.editor;
             let names = ed.semantic_candidates().collect::<Vec<_>>();
@@ -909,7 +970,35 @@ impl eframe::App for Replay {
             println!("frame {}  {:?}", self.step, self.app.page);
             self.logged = Some(self.app.page);
         }
-        let capture = if practice {
+        let capture = if sequence && std::env::var_os("RUSTLAB_REPLAY_ALL_FRAMES").is_some() {
+            true
+        } else if sequence {
+            matches!(
+                self.step,
+                10 | 20
+                    | 24
+                    | 30
+                    | 38
+                    | 54
+                    | 72
+                    | 105
+                    | 126
+                    | 144
+                    | 181
+                    | 196
+                    | 200
+                    | 206
+                    | 213
+                    | 228
+                    | 265
+                    | 283
+                    | 318
+                    | 358
+                    | 429
+                    | 460
+                    | 480
+            )
+        } else if practice {
             matches!(self.step, 9 | 28 | 66 | 87 | 113 | 166 | 208)
         } else {
             (!borrowing && !conflict)
@@ -935,6 +1024,28 @@ impl eframe::App for Replay {
 fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
     let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
         &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if matches!(scenario, Scenario::Sequence | Scenario::SequenceSmall) {
+        &[
+            (12, "运行这组操作"),
+            (56, "上一步"),
+            (74, "下一步"),
+            (110, "展开提示"),
+            (129, "原始输出"),
+            (146, "← 返回步骤"),
+            (164, "删除后再完成"),
+            (184, "运行这组操作"),
+            (232, "下一步"),
+            (267, "回到代码"),
+            (363, "重复完成"),
+            (
+                if scenario == Scenario::Sequence {
+                    434
+                } else {
+                    800
+                },
+                "复制编辑",
+            ),
+        ]
     } else if scenario == Scenario::Practice {
         &[
             (12, "今天跳过"),

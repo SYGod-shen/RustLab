@@ -5,9 +5,13 @@ edition = "2024"
 
 [features]
 ui-replay = []
+preview-0410 = []
 
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts","glow","x11"] }
 egui.workspace = true
 rustlab-course = { path = "../rustlab-course" }

@@ -21,6 +21,8 @@ pub enum Action {
     Check,
     Run,
     Test,
+    /// Execute only the observation harness. It never invokes the graded tests.
+    Sequence,
     Format,
     Clippy,
 }
@@ -139,6 +141,17 @@ impl Worker {
             Action::Check => ("check", &["--message-format=json"][..]),
             Action::Run => ("run", &["--message-format=json", "--"][..]),
             Action::Test => ("test", &["--message-format=json"][..]),
+            Action::Sequence => (
+                "test",
+                &[
+                    "--bins",
+                    "--message-format=json",
+                    "--",
+                    "--exact",
+                    "rustlab_sequence::observe",
+                    "--nocapture",
+                ][..],
+            ),
             Action::Format => ("fmt", &["--all"][..]),
             Action::Clippy => (
                 "clippy",

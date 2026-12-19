@@ -87,13 +87,29 @@ pub(super) fn explain(code: &str) -> &'static str {
     }
 }
 impl App {
+    fn compact_sequence(ctx: &Context) -> bool {
+        ctx.screen_rect().height() < 654. || ctx.screen_rect().width() < 945.
+    }
+
+    fn toggle_guide(&mut self, ctx: &Context) {
+        if self.sequence_visible() && Self::compact_sequence(ctx) {
+            self.back_to_code();
+            self.wide = false;
+        } else {
+            self.wide = !self.wide;
+        }
+    }
+
     pub fn workspace(&mut self, ctx: &egui::Context) {
         let colors = palette(ctx);
         let idx = self.active_index();
         let free = self.mode == Mode::Free;
-        let busy = self.run.job.is_some();
         let shortcuts = self.dialog.is_none()
             && !ctx.memory(|m| m.any_popup_open() || m.top_modal_layer().is_some());
+        if shortcuts {
+            self.sequence_keys(ctx);
+        }
+        let busy = self.run.job.is_some();
         if shortcuts
             && !busy
             && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::D))
@@ -101,10 +117,16 @@ impl App {
             self.compare();
         }
         if shortcuts && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::J)) {
-            self.run.expanded = !self.run.expanded;
+            if self.sequence_visible() {
+                self.back_to_code();
+            } else if self.run.tab == sequence::TAB {
+                self.open_sequence();
+            } else {
+                self.run.expanded = !self.run.expanded;
+            }
         }
         if shortcuts && !free && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::B)) {
-            self.wide = !self.wide;
+            self.toggle_guide(ctx);
         }
         if shortcuts && !busy && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter)) {
             self.launch(Action::Run);
@@ -133,6 +155,10 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 7.;
                     let compact = ui.available_width() < 810.;
+                    if self.has_sequence() && compact {
+                        ui.spacing_mut().button_padding.x = 6.;
+                        ui.spacing_mut().item_spacing.x = 4.;
+                    }
                     let origin = self
                         .nav
                         .previous()
@@ -188,6 +214,13 @@ impl App {
                             if self.mode.submittable() && primary(ui, "提交验收") {
                                 self.launch(Action::Test);
                             }
+                            if self.has_sequence() && tab_hint(ui, "连续自测", self.sequence_visible(), "展开或收起    F6\n运行当前场景    Ctrl + F6\n切换步骤    Alt + Page Up / Page Down") {
+                                if self.sequence_visible() {
+                                    self.back_to_code();
+                                } else {
+                                    self.open_sequence();
+                                }
+                            }
                             if self.mode == Mode::Sample && primary(ui, "进入练习  →") {
                                 self.nav.send(Intent::Load(idx, Mode::Task));
                             }
@@ -234,21 +267,32 @@ impl App {
                                 }
                             });
                         }
+                        let guide_hidden = self.wide || (self.sequence_visible() && Self::compact_sequence(ctx));
                         if !free
                             && tab_hint(
                                 ui,
-                                if self.wide { "显示讲解" } else { "专注" },
-                                self.wide,
+                                if guide_hidden { "显示讲解" } else { "专注" },
+                                guide_hidden,
                                 "切换讲解面板    Ctrl + B",
                             )
                         {
-                            self.wide = !self.wide;
+                            self.toggle_guide(ctx);
                         }
                     });
                 });
             });
-        self.guide_panel(ctx, !free);
-        self.terminal_panel(ctx);
+        if self.sequence_panel(ctx) {
+            // At 940 × 620 and 120%, the space above the comparison is only
+            // a few lines high. Give it to the code without changing preferences.
+            if !Self::compact_sequence(ctx) {
+                self.guide_panel(ctx, !free);
+            } else {
+                toggle_amount(ctx, Id::new("guide-open"), false, motion::PANEL_TIME);
+            }
+        } else {
+            self.guide_panel(ctx, !free);
+            self.terminal_panel(ctx);
+        }
         self.editor_area = Some(ctx.available_rect());
         CentralPanel::default()
             .frame(Frame::new().fill(colors.editor))
@@ -443,6 +487,7 @@ impl App {
                     |ui| {
                         ScrollArea::vertical()
                             .id_salt((self.guide, idx, self.mode))
+                            .min_scrolled_height(1.)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width() - 5.);
@@ -798,18 +843,21 @@ impl App {
     fn console(&mut self, ui: &mut Ui, openness: f32) {
         let colors = palette(ui.ctx());
         ui.horizontal(|ui| {
-            let compact = ui.available_width()
-                < if self.run.cases.is_empty() {
-                    465.
-                } else {
-                    565.
-                };
+            let tabs = if self.run.cases.is_empty() {
+                465.
+            } else {
+                565.
+            };
+            let compact = ui.available_width() < tabs + if self.has_sequence() { 74. } else { 0. };
             ui.spacing_mut().item_spacing.x = 4.;
             if compact {
                 ui.spacing_mut().button_padding.x = 6.;
             }
             let input = if compact { "输入" } else { "输入与参数" };
-            for (i, name) in ["控制台", "诊断", input, "验收"].iter().enumerate() {
+            for (i, name) in ["控制台", "诊断", input, "验收", "自测"].iter().enumerate() {
+                if i as u8 == sequence::TAB && !self.has_sequence() {
+                    continue;
+                }
                 if i as u8 == feedback::RESULTS && self.run.cases.is_empty() {
                     continue;
                 }
@@ -819,6 +867,9 @@ impl App {
                     name.to_string()
                 };
                 if tab(ui, &label, self.run.expanded && self.run.tab == i as u8) {
+                    if i as u8 == sequence::TAB {
+                        self.open_sequence();
+                    }
                     self.run.tab = i as u8;
                     self.run.expanded = true;
                 }
@@ -826,6 +877,11 @@ impl App {
             if !compact {
                 if self.run.cancelled {
                     pill(ui, "已停止", colors.muted);
+                } else if self.run.last_action == Some(Action::Sequence)
+                    && self.run.result.is_some()
+                {
+                    // A Cargo process can finish successfully even if observations differ.
+                    pill(ui, "自测结束", colors.muted);
                 } else if let Some(ok) = self.run.result {
                     let label = match (self.run.last_action, ok) {
                         (Some(Action::Test), true) => "已通过",
@@ -873,7 +929,7 @@ impl App {
                 }
             });
         });
-        if openness <= 0. {
+        if openness <= 0. || self.run.tab == sequence::TAB {
             return;
         }
         ui.multiply_opacity(smooth(openness / 0.8));

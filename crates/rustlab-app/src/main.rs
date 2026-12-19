@@ -27,6 +27,7 @@ use overlays::{Completion, Dialog, NoticeKind, composing};
 mod pages;
 #[cfg(feature = "ui-replay")]
 mod replay;
+mod sequence;
 mod settings;
 mod window;
 mod workspace;
@@ -87,6 +88,7 @@ struct Console {
     traces: std::collections::BTreeMap<usize, Box<runner::Trace>>,
     details: diagnostics::Details,
     cases: Vec<Verdict>,
+    sequence: sequence::Panel,
     reset_scroll: bool,
     checked_sources: Files,
     result: Option<bool>,
@@ -109,6 +111,7 @@ impl Console {
             Some((Action::Fetch, _)) => "正在下载依赖…",
             Some((Action::Run, _)) => "正在编译运行…",
             Some((Action::Test, _)) => "正在验收练习…",
+            Some((Action::Sequence, _)) => "正在连续自测…",
             Some((Action::Format, _)) => "正在格式化…",
             Some((Action::Check | Action::Clippy, _)) => "正在检查代码…",
             None => "",
@@ -166,6 +169,14 @@ struct App {
     motion: motion::Motion,
 }
 fn root_dir() -> Result<PathBuf> {
+    // The standalone preview cannot accidentally open the installed profile,
+    // even if launched directly or from a terminal with RUSTLAB_HOME set.
+    if cfg!(feature = "preview-0410") {
+        return Ok(std::env::current_exe()?
+            .parent()
+            .context("找不到试用版目录")?
+            .join("trial-data"));
+    }
     if let Some(home) = std::env::var_os("RUSTLAB_HOME").filter(|s| !s.is_empty()) {
         return Ok(home.into());
     }
@@ -182,7 +193,11 @@ fn main() -> eframe::Result<()> {
         viewport: ViewportBuilder::default()
             .with_inner_size([1320., 840.])
             .with_min_inner_size([940., 620.])
-            .with_title("RustLab  ·  Rust 交互式学习"),
+            .with_title(if cfg!(feature = "preview-0410") {
+                "RustLab  ·  04-10 连续自测  ·  独立试用版"
+            } else {
+                "RustLab  ·  Rust 交互式学习"
+            }),
         ..Default::default()
     };
     window::configure(&mut options);
@@ -197,6 +212,12 @@ fn main() -> eframe::Result<()> {
             rustlab_editor::prepare_highlighting(&cc.egui_ctx);
             setup(&cc.egui_ctx);
             let app = App::new(root_dir()?)?;
+            #[cfg(feature = "preview-0410")]
+            let app = {
+                let mut preview = app;
+                preview.open_sequence_trial()?;
+                preview
+            };
             set_motion_enabled(&cc.egui_ctx, !app.state.reduce_motion);
             app.colors().install(&cc.egui_ctx);
             window::appearance(
@@ -270,6 +291,10 @@ impl App {
         if app.screenshot.is_some() {
             match std::env::var("RUSTLAB_SCREEN").as_deref() {
                 Ok("learn") => app.load_lesson(24, Mode::Sample)?,
+                Ok("sequence") => {
+                    app.load_lesson(sequence::LESSON, Mode::Task)?;
+                    app.open_sequence();
+                }
                 Ok("lab") => {
                     app.page = Page::Lab;
                     app.topic = 1;
@@ -470,6 +495,9 @@ impl App {
             expanded,
             ..Default::default()
         };
+        if self.has_sequence() {
+            self.run.sequence.load(&self.db.root);
+        }
         if mode == Mode::Practice {
             self.current_progress().visited = true;
         } else if mode != Mode::Free {
@@ -618,6 +646,7 @@ impl App {
         let dir = match action {
             Action::Probe => self.db.root.clone(),
             Action::Fetch => self.prepare_cache()?,
+            Action::Sequence => self.prepare_sequence()?,
             Action::Test => {
                 ensure!(self.mode.submittable(), "请先进入练习");
                 self.reload()?;
@@ -657,7 +686,12 @@ impl App {
             self.run.result = None;
             self.run.last_action = Some(action);
             self.run.cancelled = false;
-            self.run.tab = 0;
+            self.run.tab = if action == Action::Sequence {
+                sequence::TAB
+            } else {
+                0
+            };
+            self.run.sequence.pause();
             self.run.expanded = true;
         }
         self.run.stopping = false;
@@ -758,6 +792,8 @@ impl App {
                     });
                 }
                 RunEvent::Finished { success, cancelled } => {
+                    // A stop can be requested between process exit and this frame.
+                    let cancelled = cancelled || (a == Action::Sequence && self.run.stopping);
                     self.run.job = None;
                     self.run.stopping = false;
                     if cancelled {
@@ -778,6 +814,10 @@ impl App {
                     }
                     self.run.cancelled = cancelled;
                     self.run.result = (!cancelled).then_some(success);
+                    if a == Action::Sequence {
+                        self.finish_sequence(ctx, success, cancelled);
+                        continue;
+                    }
                     if a == Action::Format {
                         self.attempt(|s| {
                             let before = s.work.original.clone();

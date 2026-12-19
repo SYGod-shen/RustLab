@@ -127,7 +127,7 @@ impl App {
                 Details::Closed => false,
             };
             let source = self.run.checked_sources.get(file);
-            let harness = self.run.last_action == Some(Action::Test)
+            let harness = matches!(self.run.last_action, Some(Action::Test | Action::Sequence))
                 && file == MAIN
                 && source.is_some_and(|s| *line > s.lines().count());
             let trace = self.run.traces.get(&index).filter(|_| !stale && !harness);
@@ -143,7 +143,14 @@ impl App {
                     if source.is_some() && stale {
                         caption(ui, "源码已修改，请重新检查");
                     } else if harness {
-                        caption(ui, "验收用例中，请核对函数名和签名");
+                        caption(
+                            ui,
+                            if self.run.last_action == Some(Action::Sequence) {
+                                "自测调用中，请核对 apply 的函数名和签名"
+                            } else {
+                                "验收用例中，请核对函数名和签名"
+                            },
+                        );
                     } else if source.is_some() {
                         if ui.link(&here).on_hover_text("跳转到代码行").clicked() {
                             jump = Some((file.clone(), *line, *column, *error));
