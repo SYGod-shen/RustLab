@@ -89,6 +89,78 @@ fn sequence_editor_can_copy_reorder_save_reopen_and_confirm_delete() -> Result<(
 }
 
 #[test]
+fn sequence_a_single_list_operation_never_uses_the_corrupt_file_guide() -> Result<()> {
+    let mut s = harness()?;
+    s.point_and_click("新建场景");
+    s.wait(14);
+    s.point_and_click("如「删除第一项」");
+    s.type_text("只添加一项");
+    s.point_and_click("保存并选用");
+    s.wait(18);
+    assert!(s.app.dialog.is_none());
+    s.center("操作顺序   /   1 步");
+    assert!(
+        !s.labels
+            .iter()
+            .any(|(label, _)| label.contains("损坏的 JSON"))
+    );
+    s.size = vec2(940., 620.) / 1.2;
+    s.wait(8);
+    s.center("单次操作");
+    assert!(
+        !s.labels
+            .iter()
+            .any(|(label, _)| label.contains("损坏的 JSON"))
+    );
+    assert!(s.app.run.job.is_none());
+    close(s.app)
+}
+
+#[test]
+fn sequence_new_scene_keeps_quoted_duplicates_and_requires_a_valid_index() -> Result<()> {
+    let mut s = harness()?;
+    let file = s.app.db.root.join("self-tests/04-10.json");
+    let title = r#"读 "Rust""#;
+    s.point_and_click("新建场景");
+    s.wait(15);
+    s.point_and_click("如「删除第一项」");
+    s.type_text("边界输入");
+    for _ in 0..2 {
+        s.point_and_click("＋ 任务");
+        s.wait(2);
+        s.type_text(title);
+    }
+    s.point_and_click("＋ 删除");
+    s.wait(2);
+    s.key(Modifiers::CTRL, Key::A);
+    s.type_text("-1");
+    s.key(Modifiers::CTRL, Key::S);
+    s.wait(5);
+    s.center("第 2 步的下标需要填写非负整数");
+    assert_eq!(s.app.dialog, Some(Dialog::Sequence));
+    assert!(!file.exists());
+    s.point_and_click("-1");
+    s.key(Modifiers::CTRL, Key::A);
+    s.type_text("999");
+    s.key(Modifiers::CTRL, Key::S);
+    s.wait(15);
+    assert!(s.app.dialog.is_none());
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+    assert_eq!(saved["selected"], "边界输入");
+    assert_eq!(
+        saved["custom"][0]["initial"],
+        serde_json::json!([[title, false], [title, false]])
+    );
+    assert_eq!(
+        saved["custom"][0]["steps"],
+        serde_json::json!([{"Add":""}, {"Delete":999}])
+    );
+    assert!(s.labels.iter().filter(|(l, _)| l == title).count() >= 2);
+    assert!(s.app.run.job.is_none() && s.app.run.result.is_none());
+    close(s.app)
+}
+
+#[test]
 fn sequence_shortcuts_return_to_original_file_cursor_and_do_not_run() -> Result<()> {
     let mut s = Session::new("self-test-focus")?;
     s.app.load_lesson(sequence::LESSON, Mode::Task)?;

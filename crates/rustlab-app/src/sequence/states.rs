@@ -38,7 +38,7 @@ fn position(old: Rect, new: Rect, slide: f32, cross: bool) -> (Rect, f32) {
 pub(super) fn draw(ui: &mut Ui, panels: [Snapshot<'_>; 3], progress: f32, compact: bool) {
     let max_rows = panels
         .iter()
-        .filter_map(|p| p.items.map(Vec::len))
+        .map(|p| p.items.map_or(0, Vec::len).max(p.from.map_or(0, Vec::len)))
         .max()
         .unwrap_or(0)
         .max(1);
@@ -170,21 +170,45 @@ impl Snapshot<'_> {
             );
             return;
         };
-        let t = if from.is_some() { progress } else { 1. };
+        let mut t = if from.is_some() { progress } else { 1. };
+        let origins = if t < 1. {
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, (s, _))| {
+                    from.and_then(|old| {
+                        if duplicate {
+                            (i < old.len()).then_some(i)
+                        } else {
+                            old.iter().position(|v| &v.0 == s)
+                        }
+                    })
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        // An incorrect implementation may replace a title or insert at the
+        // front. A new row would be painted over the one occupying its slot.
+        // There is no reliable identity to animate in that case.
+        if from.is_some_and(|v| origins.iter().take(v.len()).any(Option::is_none)) {
+            t = 1.;
+        }
         let deleting = from.is_some_and(|v| v.len() > items.len());
+        const FADE_OUT: f32 = 0.4;
         let slide = if deleting && !duplicate {
-            smooth((t - 0.37) / 0.63)
+            smooth((t - FADE_OUT) / (1. - FADE_OUT))
         } else {
             smooth(t)
         };
         if !duplicate
-            && t < 0.55
+            && t < FADE_OUT
             && let Some(old) = from
         {
             for (i, (name, done)) in old.iter().enumerate() {
                 if !items.iter().any(|v| &v.0 == name) {
-                    let amount = smooth(t / 0.5);
-                    let rect = slot(i).translate(vec2(-6. * amount, 0.));
+                    let amount = smooth(t / FADE_OUT);
+                    let rect = slot(i).translate(vec2(-gap * amount, 0.));
                     let mut ghost = p.clone();
                     ghost.multiply_opacity(1. - amount);
                     paint_row(
@@ -209,7 +233,7 @@ impl Snapshot<'_> {
                 }
             }
         }
-        if items.is_empty() && (!deleting || t > 0.45 || duplicate) {
+        if items.is_empty() && (!deleting || t >= FADE_OUT || duplicate) {
             p.text(
                 body.center(),
                 Align2::CENTER_CENTER,
@@ -218,23 +242,6 @@ impl Snapshot<'_> {
                 c.muted,
             );
         }
-        let origins = if t < 1. {
-            items
-                .iter()
-                .enumerate()
-                .map(|(i, (s, _))| {
-                    from.and_then(|old| {
-                        if duplicate {
-                            (i < old.len()).then_some(i)
-                        } else {
-                            old.iter().position(|v| &v.0 == s)
-                        }
-                    })
-                })
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
         for (i, (s, done)) in items.iter().enumerate() {
             let old_index = origins.get(i).copied().flatten();
             let old = old_index.and_then(|j| from.map(|v| &v[j]));

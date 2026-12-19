@@ -4,6 +4,8 @@
 
 **v0.5.0 正式版** 支持从编译报错跳转到相关代码。第 3、4 阶段的 20 节课会逐例对照预期和实际结果，03-05、03-07、03-08 还可以换题复练。试试 [03-07 的三个例子](docs/v0.5.0.md#一次练习三个结果)，看看为什么返回值对了，练习却没通过。
 
+**v0.6.0 本地候选版** 在 04-10 和 05-10 的「练习」中加入了[连续自测](docs/v0.6.0.md)。可以逐步查看任务顺序和文件内容，从第一处差异回到代码，改好后按 Ctrl + F6 原样重跑。自测不计分。以下下载仍为已发布的 v0.5.0。
+
 ## 下载 v0.5.0 正式版
 
 | Windows x64 下载 | 使用方式 | SHA-256 校验文件 |
@@ -22,6 +24,7 @@
 | v0.3 | [编辑器与语义补全](docs/v0.3-requirements.md) | [批量编辑与版本对比](docs/editor.gif)、[跨模块补全](docs/semantic.gif)、[字符串成员补全](docs/string-completion.gif) |
 | v0.4 | [交互式教学](docs/v0.4-requirements.md) | [v0.4.0 正式版说明](docs/v0.4.0.md) · 所有权与借用对照、八个分步时间轴、中文安装向导 |
 | v0.5 | [看懂报错，独立改对](docs/v0.5-requirements.md) | [v0.5.0 正式版说明](docs/v0.5.0.md) · 关联诊断、逐例验收、三道独立复练 |
+| v0.6 | [连续自测，找到第一处偏差](docs/v0.6-requirements.md) | [v0.6.0 候选版说明](docs/v0.6.0.md) · 自编清单、逐步回放、文件读写与损坏保护 |
 
 第一次体验可以从 **03-05「引用与借用」** 开始。先运行会触发 `E0382` 的示例，尝试借用字符串，再进入练习独立完成紧急任务识别。更多版本说明、原生回放和测试入口见[文档索引](docs/README.md)。
 
@@ -69,6 +72,8 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 | 后退或前进 | Alt + ← 或 Alt + →，也支持鼠标侧键和底栏箭头 |
 | 切换讲解面板、收起或展开控制台 | Ctrl + B、Ctrl + J |
 | 保存代码和笔记、运行代码 | Ctrl + S、Ctrl + Enter |
+| 在 04-10、05-10 的练习中开关连续自测、运行当前场景 | F6、Ctrl + F6 |
+| 查看自测的上一步、下一步 | Alt + Page Up、Alt + Page Down |
 | 缩小、放大、恢复默认大小 | Ctrl + −、Ctrl + 加号、Ctrl + 0 |
 | 在实验室播放、暂停或分步查看 | 空格、← 或 → |
 
@@ -122,9 +127,18 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 
 **执行边界** 代码、依赖和构建脚本以当前用户权限在本机执行。只运行可信代码。单次执行限制为 5 分钟，输出限制为 1 MiB 或 5000 行。运行服务时可点击「停止」。需要长时间运行服务，请导出项目后从 PowerShell 7 启动。
 
+### 连续自测
+
+在 04-10 或 05-10 的「练习」中点「连续自测」，选好场景后点「运行这组操作」。客户端用当前代码实际运行一次，定位到第一处差异。可以点击任意步骤、回放、查看提示或原始输出。查看记录时不会再次执行代码。点「回到代码」修改，再按 Ctrl + F6 重跑。
+
+- **04-10 任务清单**　依次完成同一项两次，看看它会不会又变回待办。复制「删除后再完成」，尝试只改一个下标，比较删除第一项与最后一项的结果。自编输入可以命名保存。
+- **05-10 重启后找回任务**　选择「读写清单」，对比 `sync` 的返回值与临时文件里实际保存的清单。最后一步在同一进程再次读取。选择「损坏保护」，可进一步检查返回 `InvalidData` 时原始字节是否还在。自测每次使用新的内置样本，练习目录中的 `taskflow.json` 不会被带入。
+
+**自测不计分。** 仅「提交验收」更新成绩。04-10 仍按原 8 个用例评分，05-10 沿用原课程测试。动效可在「环境与设置 → 外观与布局」关闭。
+
 ### 数据与离线学习
 
-默认目录为 `%LOCALAPPDATA%\RustLab`。其中 `rustlab.db` 保存进度、收藏、笔记和快照，`TaskFlow` 存储实际 Cargo 项目，`exports` 存储导出副本。可通过环境变量 `RUSTLAB_HOME` 选择其他本地数据根目录。
+默认目录为 `%LOCALAPPDATA%\RustLab`。其中 `rustlab.db` 保存进度、收藏、笔记和快照，`TaskFlow` 存储实际 Cargo 项目，`exports` 存储导出副本。`self-tests/04-10.json` 单独保存自编场景和选择信息。可通过环境变量 `RUSTLAB_HOME` 选择其他本地数据根目录。
 
 课程正文与示例随程序发布。联网时在设置里点击「预下载依赖」，完成后开启「离线构建」。该功能只限制 Cargo 获取依赖。自行增加的依赖需单独下载。毕业项目的容器练习还需准备 Docker 和镜像。
 
@@ -169,7 +183,7 @@ pwsh -File .\scripts\test-package.ps1
 
 主分支推送和手动运行成功后，开发者可在运行记录的 **Artifacts** 中下载该次构建的文件，保留 14 天。正式版请从 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.5.0) 获取。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
 
-`build-setup.ps1` 在构建机临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，核对 SHA-256 后构建。本地执行 `test-package.ps1` 会核对 ZIP 结构、内容、版本和校验文件，同目录有安装包时也会检查其 SHA-256。指定 `-UpgradeFromZip` 和官方 v0.4.0 ZIP 路径可在临时档案中验证便携版兼容性。安装、v0.3.3 和 v0.4.0 升级及卸载测试只在临时的 GitHub 托管 Windows 环境中执行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
+`build-setup.ps1` 临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，也可以用 `-ToolDirectory` 指定含这两个文件的本地缓存。构建前会核对 SHA-256。本地执行 `test-package.ps1` 会核对 ZIP 结构、内容、版本和校验文件，同目录有安装包时也会检查其 SHA-256。指定 `-UpgradeFromZip` 和官方 v0.4.0 或 v0.5.0 ZIP 路径，可在临时档案中验证便携版升级。安装、从官方 v0.3.3、v0.4.0、v0.5.0 升级及卸载测试只在临时的 GitHub 托管 Windows 环境中执行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
 
 验证脚本会运行格式检查、严格 Clippy、工作区测试、真实运行器、格式化回退、20 节课程与 3 道复练的错解和正确实现、离线毕业项目测试。`-Courses` 检查全部示例、参考实现和验收用例。`-Analyzer` 额外验证本机 rust-analyzer 的悬停文档、参数提示及补全。第 03-05 课检查过程中的 E0382 属于预期结果。发布包生成在 `dist`。
 
@@ -198,6 +212,8 @@ mise exec -- cargo run --release --locked -p rustlab-app --features ui-replay --
 | `--borrow`、`--borrow-small` | 修复 03-05、提交错解和正解、完成归档复练 | `target/borrow[-small]-replay` |
 | `--conflict`、`--conflict-small` | 03-07 的 E0502 三处定位、借用演示和双项验收。窄窗版关闭动效 | `target/conflict[-small]-replay` |
 | `--practice` | 跳过一题、从复习中心恢复 03-08 草稿，纠错通过后返回原来的进度 | `target/practice-replay` |
+| `--sequence`、`--sequence-small` | 04-10 重复完成、删除顺序、回放和自编清单。窄窗版使用浅色、120% 缩放并关闭动效 | `target/sequence[-small]-replay` |
+| `--files`、`--files-small` | 05-10 追加和再次读取、文件前后对照、损坏保护及修复重跑 | `target/files[-small]-replay` |
 | `--stop` | 运行隔离的本地练习，点击停止并检查提示 | `target/stop-replay` |
 | `--timings` | 关闭截图并使用真实时钟，重复三次学习路径 | `target/timings/frame-times.csv` |
 

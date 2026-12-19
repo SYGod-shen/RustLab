@@ -114,7 +114,7 @@ pub(super) fn show(
     scroll.show(&mut content, |ui| {
         ui.set_width(ui.available_width() - 9.);
         ui.spacing_mut().item_spacing.y = if small { 3. } else { 9. };
-        let (heading, ink) = headline(c, step, report, pending, stale);
+        let (heading, ink) = timeline::headline(c, step, report, pending, stale);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = if small { 6. } else { 10. };
             ui.label(txt(heading, if small { 15. } else { 18. }, ink).strong());
@@ -126,7 +126,15 @@ pub(super) fn show(
                     .on_hover_text(code);
             }
         });
-        let hint = reasoning(op, prior, wanted, before, diff, report, view);
+        let hint = reasoning(
+            op,
+            prior,
+            wanted,
+            before,
+            diff,
+            report.filter(|_| !stale),
+            view,
+        );
         motion::reveal(ui, "sequence-guidance", (step, view.hint), |ui| {
             ui.add(
                 Label::new(txt(
@@ -184,62 +192,8 @@ pub(super) fn show(
             },
         ];
         states::draw(ui, panels, progress, small);
-        if let Some(r) = report
-            && r.end != End::Complete
-        {
-            let note = match r.end {
-                End::Panic => format!(
-                    "第 {} 步发生 panic，后续操作未执行。可在原始输出中查看位置。",
-                    r.actual.len() + 1
-                ),
-                End::Stopped => format!("运行已停止，只保留已确认的 {} 步。", r.actual.len()),
-                End::CompileError => "编译失败。请先根据诊断修复代码，再运行这组操作。".into(),
-                _ => "本次运行未取得完整记录。请查看原始输出，修复后重跑。".into(),
-            };
-            ui.label(txt(note, 13., c.gold));
-        }
+        timeline::interruption(ui, report);
     });
-}
-
-fn headline(
-    c: Palette,
-    step: usize,
-    report: Option<&Report>,
-    pending: bool,
-    stale: bool,
-) -> (String, Color32) {
-    let n = step + 1;
-    if stale && report.is_some() {
-        return (format!("上次结果  ·  第 {n} 步"), c.gold);
-    }
-    let Some(r) = report else {
-        return (
-            if pending {
-                "正在连续执行".into()
-            } else {
-                format!("操作预览  ·  第 {n} 步")
-            },
-            c.text,
-        );
-    };
-    if r.first == Some(step) {
-        (format!("第 {n} 步首次出现差异"), c.red)
-    } else if r.actual.get(step).is_none() {
-        let status = match r.end {
-            End::Panic if step == r.actual.len() => "执行异常",
-            End::Panic => "未执行",
-            End::CompileError => "编译失败",
-            End::Stopped => "已停止",
-            _ => "记录不完整",
-        };
-        (format!("第 {n} 步  ·  {status}"), c.gold)
-    } else if r.passed() {
-        ("这组自测通过".into(), c.blue)
-    } else if r.differences[step].any() {
-        (format!("第 {n} 步仍有差异"), c.gold)
-    } else {
-        (format!("第 {n} 步符合预期"), c.text)
-    }
 }
 
 fn verdict(ui: &mut Ui, d: Difference, small: bool) {
@@ -291,6 +245,44 @@ fn reasoning(
     if diff.is_some_and(|d| d.length) && hint {
         return "检查 apply 返回的是操作前还是操作后的长度。清单内容和返回值需要分别核对。".into();
     }
+    // A passing run opens on its last step, often Finish(0) rather than the
+    // deletion. Offer the challenge there, but only when it has an answer.
+    if let Some(r) = report
+        && r.passed()
+        && view.step == r.focus()
+        && let [Op::Delete(i)] | [Op::Delete(i), Op::Finish(_)] = r.scenario.steps.as_slice()
+        && i.checked_add(1) == Some(r.scenario.initial.len())
+        && r.scenario.initial[1..].windows(2).any(|w| w[0] != w[1])
+    {
+        return if hint {
+            "试着删除后面还有两项的任务。末项补位时，哪一项会跳到前面？".into()
+        } else {
+            "小挑战 · 只改一个下标，让保序删除和末项补位产生不同的清单。你会删除哪一项？".into()
+        };
+    }
+    if let Op::Finish(i) = op
+        && let Some((name, _)) = prior.get(*i)
+        && let Some((other, done)) = actual_before.and_then(|v| v.get(*i))
+        && name != other
+    {
+        if hint {
+            return format!("先回到上一步，核对任务顺序。下标 {i} 在两份清单中已指向不同的任务。");
+        }
+        let changed = !done
+            && report
+                .and_then(|r| r.actual.get(view.step))
+                .and_then(|a| a.items.get(*i))
+                .is_some_and(|(s, completed)| s == other && *completed);
+        let action = if changed {
+            format!("实际完成了「{}」", title(other))
+        } else {
+            format!("实际下标 {i} 指向「{}」", title(other))
+        };
+        return format!(
+            "预期完成「{}」，{action}。先检查上一步的顺序。",
+            title(name)
+        );
+    }
     match op {
         Op::Finish(i) if prior.get(*i).is_some_and(|t| t.1) => {
             let name = title(&prior[*i].0);
@@ -302,14 +294,7 @@ fn reasoning(
         }
         Op::Finish(i) if *i < prior.len() => {
             let name = title(&prior[*i].0);
-            if let Some(t) = actual_before.and_then(|v| v.get(*i))
-                && t.0 != prior[*i].0
-            {
-                format!(
-                    "预期完成「{name}」，你的下标 {i} 指向「{}」。先检查上一步的顺序。",
-                    title(&t.0)
-                )
-            } else if hint {
+            if hint {
                 format!("找到下标 {i} 对应的任务，只更改它的完成状态，长度和标题都应保持不变。")
             } else {
                 format!(
@@ -322,11 +307,6 @@ fn reasoning(
             if hint {
                 "删除后，后面的任务应依次前移。若用最后一项填补空位，剩余任务的顺序可能被打乱。"
                     .into()
-            } else if prior.len() >= 3
-                && *i + 1 == prior.len()
-                && report.is_some_and(|r| r.passed())
-            {
-                "只改一个下标，让保序删除和末项补位产生不同的清单。你会删除哪一项？".into()
             } else if let Some(next) = expected.get(*i) {
                 format!(
                     "删除「{}」后，「{}」应移到下标 {i}。检查留下来的任务是否仍按原顺序排列。",
@@ -350,5 +330,63 @@ fn reasoning(
             prior.len()
         ),
         _ => "这个下标越界了。清单应保持不变，仍然返回原来的长度。".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model::Observation;
+
+    fn second_step(report: &Report, hint: bool) -> String {
+        reasoning(
+            &report.scenario.steps[1],
+            &report.expected[0],
+            &report.expected[1],
+            report.before(1),
+            Some(report.differences[1]),
+            Some(report),
+            &View {
+                step: 1,
+                hint,
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn passing_last_delete_offers_a_solvable_challenge_at_the_landing_step() {
+        let mut scene = presets()[1].clone();
+        scene.steps[0] = Op::Delete(2);
+        let run = |s: &Scenario| {
+            let actual = s
+                .expected()
+                .into_iter()
+                .map(|items| Observation {
+                    returned: items.len(),
+                    items,
+                })
+                .collect();
+            Report::new(s.clone(), actual, End::Complete)
+        };
+        let report = run(&scene);
+        assert_eq!(report.focus(), 1);
+        assert!(second_step(&report, false).contains("只改一个下标"));
+        assert!(second_step(&report, true).contains("后面还有两项"));
+        scene.initial[2] = scene.initial[1].clone();
+        assert!(!second_step(&run(&scene), false).contains("小挑战"));
+    }
+
+    #[test]
+    fn only_claim_a_task_was_completed_if_it_was_observed() {
+        let run = |done| {
+            let actual = [false, done].map(|flag| Observation {
+                returned: 2,
+                items: vec![("丙".into(), flag), ("乙".into(), false)],
+            });
+            Report::new(presets()[1].clone(), actual.into(), End::Complete)
+        };
+        assert!(second_step(&run(true), false).contains("预期完成「乙」，实际完成了「丙」"));
+        assert!(second_step(&run(false), false).contains("实际下标 0 指向「丙」"));
     }
 }

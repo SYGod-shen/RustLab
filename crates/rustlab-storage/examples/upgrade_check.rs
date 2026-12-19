@@ -13,6 +13,7 @@ const CODE: &str = "fn main() { /* 我的练习 */ }\n";
 const KEY: &str = "03-07-processed";
 const DRAFT: &str = "fn mark_processed(title: &mut String) -> usize {\n    let before = title.len();\n    todo!()\n}\nfn main() {}\n";
 const MARKER: &str = ".rustlab-upgrade-fixture";
+const GRADED: [&str; 2] = ["04-10", "05-10"];
 
 fn seed(root: &Path, v04: bool) -> Result<()> {
     fs::create_dir(root)?;
@@ -27,6 +28,11 @@ fn seed(root: &Path, v04: bool) -> Result<()> {
             "03-07":{"visited":true,"passed":true,"last_file":"src/main.rs","line":3,"column":5}
         }
     });
+    for lesson in GRADED {
+        state["lessons"][lesson] = serde_json::json!({
+            "visited": true, "passed": true, "failures": 0, "note": format!("旧版已通过 {lesson}")
+        });
+    }
     if v04 {
         state["lessons"]["03-05"] = serde_json::json!({"visited":true,"passed":true});
         state["lessons"]["03-08"] = serde_json::json!({"visited":true,"passed":true});
@@ -44,6 +50,13 @@ fn seed(root: &Path, v04: bool) -> Result<()> {
           created TEXT NOT NULL DEFAULT (datetime('now','localtime')), data TEXT NOT NULL);
         INSERT INTO history(lesson,label,data) VALUES('03-09','手动保存','{"src/main.rs":"fn main() {}"}');
     "#)?;
+    for lesson in GRADED {
+        let snapshot = serde_json::json!({"src/main.rs": format!("// {lesson} 旧版快照")});
+        connection.execute(
+            "INSERT INTO history(lesson,label,data) VALUES(?1,'验收通过',?2)",
+            params![lesson, snapshot.to_string()],
+        )?;
+    }
     connection.execute(
         "INSERT INTO state VALUES (1,?1)",
         params![state.to_string()],
@@ -54,12 +67,13 @@ fn seed(root: &Path, v04: bool) -> Result<()> {
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let mode = args.next().expect("fixture mode");
+    let mode = mode.to_str().expect("expected an ASCII fixture mode");
     let root = PathBuf::from(args.next().expect("disposable profile path"));
     if mode == "seed" || mode == "seed04" {
         return seed(&root, mode == "seed04");
     }
     ensure!(
-        mode == "check" || mode == "draft" || mode == "checkdraft",
+        matches!(mode, "check" | "draft" | "checkdraft" | "checkreopen"),
         "unknown fixture mode"
     );
     ensure!(root.join("rustlab.db").is_file());
@@ -68,7 +82,22 @@ fn main() -> Result<()> {
     let store = Store::open(root)?;
     let mut state = store.load()?;
     let p = &state.lessons[LESSON];
-    ensure!(state.current == 28 && state.seconds == 321 && state.recent == [28, 26]);
+    if mode == "checkreopen" {
+        // The new client explicitly opened both lessons, without submitting.
+        ensure!(state.current == 49 && state.seconds >= 321 && state.recent == [49, 39, 28, 26]);
+    } else {
+        ensure!(state.current == 28 && state.seconds == 321 && state.recent == [28, 26]);
+    }
+    for lesson in GRADED {
+        let previous = &state.lessons[lesson];
+        ensure!(previous.visited && previous.passed && previous.failures == 0);
+        ensure!(previous.note == format!("旧版已通过 {lesson}"));
+        let passes = store.history(lesson)?;
+        ensure!(passes.len() == 1 && passes[0].1.ends_with("验收通过"));
+        ensure!(
+            store.recover(lesson, passes[0].0)?["src/main.rs"] == format!("// {lesson} 旧版快照")
+        );
+    }
     ensure!(p.visited && p.passed && p.bookmarked && p.note == "生命周期");
     let parent = &state.lessons["03-07"];
     ensure!(
@@ -89,7 +118,7 @@ fn main() -> Result<()> {
                 && state.layout.guide_width == Some(364.)
         );
     }
-    if mode == "checkdraft" {
+    if mode == "checkdraft" || mode == "checkreopen" {
         let practice = &state.practices[KEY];
         let p = &practice.progress;
         ensure!(state.practices.len() == 1 && !practice.due("2099-01-01"));

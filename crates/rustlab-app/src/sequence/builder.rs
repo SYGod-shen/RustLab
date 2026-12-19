@@ -15,6 +15,9 @@ pub(super) struct Book {
     pub scenarios: Vec<Scenario>,
     pub index: usize,
     pub error: Option<String>,
+    // Only persist a selection after a learner has explicitly saved a scene.
+    // The original bytes also let us detect external edits before replacing it.
+    saved: Option<(PathBuf, Vec<u8>)>,
 }
 
 impl Default for Book {
@@ -23,17 +26,24 @@ impl Default for Book {
             scenarios: presets().into(),
             index: 0,
             error: None,
+            saved: None,
         }
     }
 }
 
 impl Book {
+    fn bytes(home: &Path) -> Result<Option<Vec<u8>>> {
+        match fs::read(home.join(DATA)) {
+            Ok(data) => Ok(Some(data)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     fn read(home: &Path) -> Result<Self> {
         let mut book = Self::default();
-        let bytes = match fs::read(home.join(DATA)) {
-            Ok(data) => data,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(book),
-            Err(e) => return Err(e.into()),
+        let Some(bytes) = Self::bytes(home)? else {
+            return Ok(book);
         };
         let saved: Saved = serde_json::from_slice(&bytes)?;
         for item in saved.custom {
@@ -49,16 +59,23 @@ impl Book {
             .iter()
             .position(|s| s.name == saved.selected)
             .unwrap_or(0);
+        book.saved = Some((home.to_owned(), bytes));
         Ok(book)
     }
 
     fn write(&mut self, home: &Path, index: usize, items: Vec<Scenario>) -> Result<()> {
         ensure!(self.error.is_none(), "场景文件读取失败，未覆盖原文件");
+        ensure!(
+            Self::bytes(home)?.as_ref() == self.saved.as_ref().map(|(_, bytes)| bytes),
+            "场景文件已在别处变更，未覆盖原文件。请重新进入本课再编辑。"
+        );
         let data = Saved {
             selected: items[index].name.clone(),
             custom: items[CUSTOM..].to_vec(),
         };
-        store::write_file(home, DATA, &serde_json::to_string_pretty(&data)?)?;
+        let contents = serde_json::to_string_pretty(&data)?;
+        store::write_file(home, DATA, &contents)?;
+        self.saved = Some((home.to_owned(), contents.into_bytes()));
         self.scenarios = items;
         self.index = index;
         Ok(())
@@ -79,6 +96,14 @@ impl Panel {
 
     pub(super) fn choose(&mut self, index: usize) {
         if self.pending.is_none() && index < self.book.scenarios.len() && self.book.index != index {
+            if self.book.error.is_none()
+                && let Some((home, _)) = &self.book.saved
+                && let Err(error) =
+                    self.book
+                        .write(&home.clone(), index, self.book.scenarios.clone())
+            {
+                self.book.error = Some(format!("无法保存所选场景。{error}"));
+            }
             self.book.index = index;
             self.reset_view();
         }
@@ -205,11 +230,11 @@ impl Draft {
 impl App {
     pub(crate) fn edit_scene(&mut self, blank: bool) {
         let panel = &mut self.run.sequence;
-        if self.run.job.is_some() || panel.book.error.is_some() {
+        if self.run.job.is_some() || panel.file_scene.is_some() || panel.book.error.is_some() {
             return;
         }
         panel.pause();
-        panel.draft = Some(if blank {
+        let mut draft = if blank {
             Draft {
                 name: String::new(),
                 target: None,
@@ -223,7 +248,15 @@ impl App {
             }
         } else {
             Draft::from(panel.current(), panel.custom().then_some(panel.book.index))
-        });
+        };
+        if !blank && draft.target.is_none() {
+            let mut n = 2;
+            while panel.book.scenarios.iter().any(|s| s.name == draft.name) {
+                draft.name = format!("{} 副本 {n}", panel.current().name);
+                n += 1;
+            }
+        }
+        panel.draft = Some(draft);
         self.dialog = Some(Dialog::Sequence);
     }
 
@@ -316,6 +349,7 @@ impl App {
 impl Draft {
     fn edit_rows(&mut self, ui: &mut Ui) {
         let c = palette(ui.ctx());
+        let mut added = false;
         ui.horizontal(|ui| {
             ui.label(
                 txt(
@@ -330,21 +364,30 @@ impl Draft {
                 .clicked()
             {
                 self.initial.push((String::new(), false));
+                added = true;
             }
             caption(ui, "下标从 0 开始，标题可重复或留空");
         });
         if self.initial.is_empty() {
             caption(ui, "从空清单开始");
         }
-        edit_list(ui, "initial", &mut self.initial, |ui, (name, done)| {
-            ui.add(
-                TextEdit::singleline(name)
-                    .char_limit(MAX_TITLE)
-                    .hint_text("空标题")
-                    .desired_width(294.),
-            );
-            ui.checkbox(done, "已完成");
-        });
+        edit_list(
+            ui,
+            "initial",
+            &mut self.initial,
+            added,
+            |ui, (name, done)| {
+                let field = ui.add(
+                    TextEdit::singleline(name)
+                        .char_limit(MAX_TITLE)
+                        .hint_text("空标题")
+                        .desired_width(294.),
+                );
+                ui.checkbox(done, "已完成");
+                field
+            },
+        );
+        added = false;
         ui.add_space(4.);
         ui.horizontal(|ui| {
             ui.label(txt(format!("操作顺序  ·  {} 步", self.rows.len()), 15., c.text).strong());
@@ -357,6 +400,7 @@ impl Draft {
                     .add_enabled(self.rows.len() < MAX_STEPS, Button::new(label))
                     .clicked()
                 {
+                    added = true;
                     self.rows.push(Row {
                         kind,
                         value: if kind == Kind::Add {
@@ -368,7 +412,7 @@ impl Draft {
                 }
             }
         });
-        edit_list(ui, "steps", &mut self.rows, |ui, row| {
+        edit_list(ui, "steps", &mut self.rows, added, |ui, row| {
             let options = [
                 (Kind::Add, "添加"),
                 (Kind::Finish, "完成"),
@@ -401,16 +445,24 @@ impl Draft {
                         "非负整数，可越界"
                     })
                     .desired_width(248.),
-            );
+            )
         });
         caption(
             ui,
-            format!("最多 {MAX_ITEMS} 个初始任务、{MAX_STEPS} 步操作。下标允许越界。"),
+            format!(
+                "最多 {MAX_ITEMS} 个初始任务、{MAX_STEPS} 步操作，标题最多 {MAX_TITLE} 字。下标允许越界。"
+            ),
         );
     }
 }
 
-fn edit_list<T>(ui: &mut Ui, id: &str, items: &mut Vec<T>, mut edit: impl FnMut(&mut Ui, &mut T)) {
+fn edit_list<T>(
+    ui: &mut Ui,
+    id: &str,
+    items: &mut Vec<T>,
+    added: bool,
+    mut edit: impl FnMut(&mut Ui, &mut T) -> Response,
+) {
     let len = items.len();
     let mut change = None;
     for (i, item) in items.iter_mut().enumerate() {
@@ -426,7 +478,11 @@ fn edit_list<T>(ui: &mut Ui, id: &str, items: &mut Vec<T>, mut edit: impl FnMut(
                     [30., 26.],
                     Label::new(txt(label, 13., c.accent).monospace()),
                 );
-                edit(ui, item);
+                let field = edit(ui, item);
+                if added && i + 1 == len {
+                    field.request_focus();
+                    field.scroll_to_me(None);
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (symbol, hint, enabled, dest) in [
                         ("×", "移除这一行", true, None),
@@ -525,6 +581,46 @@ mod tests {
         panel.draft.as_mut().unwrap().name = "another scene".into();
         assert!(panel.save(path).is_err());
         assert_eq!(fs::read_to_string(path.join(DATA))?, "{bad data");
+        Ok(())
+    }
+
+    #[test]
+    fn switching_scenes_remembers_the_selection_without_overwriting_concurrent_edits() -> Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let mut panel = Panel::default();
+        panel.load(path);
+        panel.choose(1);
+        assert!(!path.join(DATA).exists());
+        for name in ["删除首项", "删除末项"] {
+            let mut copy = Draft::from(&panel.book.scenarios[1], None);
+            copy.name = name.into();
+            if name == "删除末项" {
+                copy.rows[0].value = "2".into();
+            }
+            panel.draft = Some(copy);
+            panel.save(path)?;
+        }
+        panel.choose(2);
+        let mut other = Panel::default();
+        other.load(path);
+        assert_eq!(other.current().name, "删除首项");
+        assert_eq!(other.current().steps[0], Op::Delete(0));
+        let mut edit = Draft::from(other.current(), Some(2));
+        edit.initial.push(("已在另一个窗口更改".into(), true));
+        other.draft = Some(edit);
+        other.save(path)?;
+        let updated = fs::read(path.join(DATA))?;
+        let mut stale = Draft::from(panel.current(), Some(panel.book.index));
+        stale.initial.clear();
+        panel.draft = Some(stale);
+        assert!(panel.save(path).unwrap_err().to_string().contains("变更"));
+        assert!(panel.delete(path).is_err());
+        panel.choose(1);
+        assert_eq!(panel.current(), &presets()[1]);
+        assert!(panel.book.error.is_some());
+        assert_eq!(fs::read(path.join(DATA))?, updated);
         Ok(())
     }
 }

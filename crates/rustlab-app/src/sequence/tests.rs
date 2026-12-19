@@ -187,15 +187,7 @@ fn real_input_once_panic_compile_stop_and_rerun() -> Result<()> {
         std::thread::sleep(Duration::from_millis(15));
     }
     assert!(a.load_lesson(0, Mode::Sample).is_err());
-    let path = a
-        .run
-        .sequence
-        .pending
-        .as_ref()
-        .unwrap()
-        .dir
-        .path()
-        .to_owned();
+    let path = a.run.sequence.pending.as_ref().unwrap().dir().to_owned();
     assert!(
         path.join(wire::OUTPUT).metadata()?.len() > 0,
         "{}",

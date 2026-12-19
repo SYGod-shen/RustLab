@@ -445,7 +445,7 @@ fn status_mark(ui: &Ui, center: Pos2, kind: NoticeKind, amount: f32, color: Colo
 
 fn shortcuts(ui: &mut Ui, sequence: bool) -> bool {
     const SEQUENCE: &[(&str, &str)] = &[
-        ("04-10 自测开关 / 运行", "F6 / Ctrl + F6"),
+        ("连续自测开关 / 运行", "F6 / Ctrl + F6"),
         ("自测上一步 / 下一步", "Alt + Page Up / Down"),
     ];
     const GENERAL: &[(&str, &str)] = &[

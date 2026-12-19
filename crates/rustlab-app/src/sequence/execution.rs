@@ -1,8 +1,8 @@
 use super::model::{End, Observation, Op, Report, Scenario};
-use super::wire;
+use super::{files::read_records, wire};
 use crate::{Files, MAIN, store};
 use anyhow::{Context, Result};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -62,12 +62,7 @@ impl Pending {
     }
 
     pub(super) fn finish(self, success: bool, stopped: bool, compile_error: bool) -> Report {
-        let mut bytes = Vec::new();
-        if let Ok(file) = std::fs::File::open(self.dir.path().join(wire::OUTPUT)) {
-            let _ = file
-                .take(wire::MAX_BYTES as u64 + 1)
-                .read_to_end(&mut bytes);
-        }
+        let bytes = read_records(&self.dir.path().join(wire::OUTPUT), wire::MAX_BYTES);
         decode(self.scenario, &bytes, success, stopped, compile_error)
     }
 }
@@ -80,7 +75,6 @@ fn decode(
     compile_error: bool,
 ) -> Report {
     let mut actual = Vec::new();
-    let bounded = bytes.len() <= wire::MAX_BYTES;
     while actual.len() < scenario.steps.len() && bytes.first() == Some(&b'=') {
         // Commit the cursor only at a record boundary. A partial payload
         // ending in '!' must not turn a truncated record into a panic.
@@ -103,7 +97,7 @@ fn decode(
         End::CompileError
     } else if !success && bytes == b"!" && actual.len() < scenario.steps.len() {
         End::Panic
-    } else if bounded && success && bytes == b"." && actual.len() == scenario.steps.len() {
+    } else if success && bytes == b"." && actual.len() == scenario.steps.len() {
         End::Complete
     } else {
         End::Incomplete
@@ -116,9 +110,7 @@ mod tests {
     use super::*;
     use crate::sequence::presets;
 
-    #[test]
-    fn truncated_invalid_and_extra_records_can_never_confirm_a_run() -> Result<()> {
-        let scene = presets()[0].clone();
+    fn valid_records(scene: &Scenario) -> Result<(Vec<u8>, Vec<usize>)> {
         let mut bytes = Vec::new();
         let mut ends = vec![];
         for items in scene.expected() {
@@ -129,6 +121,32 @@ mod tests {
             ends.push(bytes.len());
         }
         bytes.push(b'.');
+        Ok((bytes, ends))
+    }
+
+    #[test]
+    fn linked_observations_cannot_confirm_a_list_run() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let scene = presets()[0].clone();
+        let (bytes, _) = valid_records(&scene)?;
+        let original = home.path().join("previous.out");
+        std::fs::write(&original, &bytes)?;
+        let run = Pending::prepare(
+            home.path(),
+            &Files::from([(MAIN.into(), "fn main() {}".into())]),
+            scene,
+        )?;
+        std::fs::hard_link(&original, run.dir.path().join(wire::OUTPUT))?;
+        let report = run.finish(true, false, false);
+        assert!(report.actual.is_empty() && report.end == End::Incomplete);
+        assert_eq!(std::fs::read(original)?, bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn truncated_invalid_and_extra_records_can_never_confirm_a_run() -> Result<()> {
+        let scene = presets()[0].clone();
+        let (mut bytes, ends) = valid_records(&scene)?;
         for limit in 0..bytes.len() {
             let report = decode(scene.clone(), &bytes[..limit], true, false, false);
             assert_eq!(report.end, End::Incomplete);

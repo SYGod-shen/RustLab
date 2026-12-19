@@ -1,11 +1,12 @@
 [package]
 name = "rustlab-app"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 
 [features]
 ui-replay = []
 preview-0410 = []
+preview-0510 = []
 
 [dependencies]
 anyhow.workspace = true

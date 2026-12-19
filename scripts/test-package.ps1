@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $originalHome = $env:RUSTLAB_HOME
+$targetVersion = '0.6.0'
 Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 try {
     $zip = (Resolve-Path -LiteralPath $PackagePath).Path
@@ -42,17 +43,18 @@ try {
         throw 'Invalid ZIP checksum.'
     }
     $built = (Get-FileHash -LiteralPath $files['RustLab/RustLab.exe']).Hash
-    if ((Get-Item -LiteralPath $files['RustLab/RustLab.exe']).VersionInfo.ProductVersion -ne '0.5.0') {
-        throw 'Expected Windows build 0.5.0.'
+    if ((Get-Item -LiteralPath $files['RustLab/RustLab.exe']).VersionInfo.ProductVersion -ne $targetVersion) {
+        throw "Expected Windows build $targetVersion."
     }
 
-    $setup = Join-Path (Split-Path -LiteralPath $zip) 'RustLab-0.5.0-Setup-x64.exe'
+    $setupName = "RustLab-$targetVersion-Setup-x64.exe"
+    $setup = Join-Path (Split-Path -LiteralPath $zip) $setupName
     if ($CheckInstallation -or (Test-Path -LiteralPath $setup)) {
         $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
-        if ((Get-Content -LiteralPath "$setup.sha256" -Raw).Trim() -ne "$setupHash  RustLab-0.5.0-Setup-x64.exe") {
+        if ((Get-Content -LiteralPath "$setup.sha256" -Raw).Trim() -ne "$setupHash  $setupName") {
             throw 'Invalid Setup checksum.'
         }
-        Write-Output "Verified RustLab-0.5.0-Setup-x64.exe SHA-256 $setupHash"
+        Write-Output "Verified $setupName SHA-256 $setupHash"
     }
 
     function Invoke-UpgradeFixture([string]$Mode, [string]$Root) {
@@ -60,9 +62,37 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Learner profile check failed ($Mode)." }
     }
 
-    # A screenshot closes the real client after rendering the review page.
+    # Existing drafts are present before the upgrade. Add a saved scenario
+    # only after opening the new version, never writing over a learner file.
+    $lessonFiles = @{
+        'TaskFlow/04-10/src/main.rs' = 'fn main() { /* 04-10 保留删除后的顺序 */ }'
+        'TaskFlow/05-10/src/main.rs' = 'fn main() { let path = std::path::Path::new("taskflow.json"); /* 只读 */ }'
+        'TaskFlow/05-10/taskflow.json' = '[{"title":"旧任务","done":true}]'
+    }
+    $savedScene = @{
+        'self-tests/04-10.json' = '{"selected":"删除末项","custom":[{"name":"删除末项","initial":[["甲",false],["乙",false],["丙",false]],"steps":[{"Delete":2},{"Finish":0}]}]}'
+    }
+    function Assert-ProfileFiles([string]$Root, [hashtable]$Samples, [switch]$Initialize) {
+        if (!(Test-Path -LiteralPath (Join-Path $Root '.rustlab-upgrade-fixture') -PathType Leaf)) {
+            throw 'Missing test profile.'
+        }
+        foreach ($sample in $Samples.GetEnumerator()) {
+            $path = Join-Path $Root $sample.Key
+            $bytes = [Text.Encoding]::UTF8.GetBytes($sample.Value)
+            if ($Initialize) {
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+                $output = [IO.File]::Open($path, [IO.FileMode]::CreateNew)
+                try { $output.Write($bytes, 0, $bytes.Length) } finally { $output.Dispose() }
+            }
+            if (![Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($bytes, [IO.File]::ReadAllBytes($path))) {
+                throw "Changed learner file: $path"
+            }
+        }
+    }
+
+    # A screenshot closes the real client after rendering the selected page.
     # Always give the child an explicit, synthetic profile, even on the runner.
-    function Test-ProfileClient([string]$Client, [string]$Root, [string]$Picture) {
+    function Test-ProfileClient([string]$Client, [string]$Root, [string]$Picture, [string]$Screen = 'review') {
         if (!(Test-Path -LiteralPath (Join-Path $Root '.rustlab-upgrade-fixture'))) { throw 'Missing test profile.' }
         $homeBefore = $env:RUSTLAB_HOME
         $shotBefore = $env:RUSTLAB_SCREENSHOT
@@ -70,7 +100,7 @@ try {
         try {
             $env:RUSTLAB_HOME = $Root
             $env:RUSTLAB_SCREENSHOT = $Picture
-            $env:RUSTLAB_SCREEN = 'review'
+            $env:RUSTLAB_SCREEN = $Screen
             $app = Start-Process -FilePath $Client -PassThru -WindowStyle Hidden
             if (!$app.WaitForExit(60000) -or $app.ExitCode -ne 0 -or !(Test-Path -LiteralPath $Picture)) {
                 throw "Failed to render test profile with $Client"
@@ -84,26 +114,62 @@ try {
 
     if ($UpgradeFromZip) {
         $previous = (Resolve-Path -LiteralPath $UpgradeFromZip).Path
-        $expectedPrevious = (Get-Content -LiteralPath 'docs/v0.4.0.md' |
-            Where-Object { $_ -match '^[0-9A-Fa-f]{64}  RustLab-windows-x64\.zip$' }).Split(' ')[0]
-        if ((Get-FileHash -LiteralPath $previous).Hash -ne $expectedPrevious) {
-            throw 'Unexpected v0.4.0 ZIP hash.'
+        $previousHash = (Get-FileHash -LiteralPath $previous).Hash
+        $versionFrom = $null
+        foreach ($candidate in '0.5.0', '0.4.0') {
+            # Trust the published checksum in the repository, not a sidecar
+            # supplied with the ZIP whose executable we are about to launch.
+            if ((Get-Content -LiteralPath "docs/v$candidate.md") -contains "$previousHash  RustLab-windows-x64.zip") {
+                $versionFrom = $candidate
+                break
+            }
         }
+        if (!$versionFrom) { throw 'Expected the official v0.5.0 or v0.4.0 portable ZIP.' }
         $scratch = Join-Path $PWD "target/upgrade-$([guid]::NewGuid())"
         $root = Join-Path $scratch '模拟学习档案'
-        Expand-Archive -LiteralPath $previous -DestinationPath (Join-Path $scratch 'v04')
-        Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $scratch 'v05')
-        $oldClient = Join-Path $scratch 'v04/RustLab/RustLab.exe'
-        $newClient = Join-Path $scratch 'v05/RustLab/RustLab.exe'
+        Expand-Archive -LiteralPath $previous -DestinationPath (Join-Path $scratch "v$versionFrom")
+        Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $scratch "v$targetVersion")
+        $oldClient = Join-Path $scratch "v$versionFrom/RustLab/RustLab.exe"
+        $newClient = Join-Path $scratch "v$targetVersion/RustLab/RustLab.exe"
+        if ((Get-Item -LiteralPath $oldClient).VersionInfo.ProductVersion -ne $versionFrom) {
+            throw "Expected portable client v$versionFrom."
+        }
         Invoke-UpgradeFixture seed04 $root
-        Test-ProfileClient $oldClient $root (Join-Path $scratch 'v04.png')
-        Invoke-UpgradeFixture check $root
-        Test-ProfileClient $newClient $root (Join-Path $scratch 'v05.png')
-        Invoke-UpgradeFixture check $root
-        Invoke-UpgradeFixture draft $root
+        $mode = 'check'
+        if ($versionFrom -eq '0.5.0') {
+            Invoke-UpgradeFixture draft $root
+            $mode = 'checkdraft'
+        }
+        Assert-ProfileFiles $root $lessonFiles -Initialize
+        Test-ProfileClient $oldClient $root (Join-Path $scratch "v$versionFrom.png")
+        Invoke-UpgradeFixture $mode $root
+        Assert-ProfileFiles $root $lessonFiles
+        Test-ProfileClient $newClient $root (Join-Path $scratch "v$targetVersion.png")
+        Invoke-UpgradeFixture $mode $root
+        Assert-ProfileFiles $root $lessonFiles
+        if ($mode -eq 'check') { Invoke-UpgradeFixture draft $root }
+        Assert-ProfileFiles $root $savedScene -Initialize
         Test-ProfileClient $newClient $root (Join-Path $scratch 'draft.png')
         Invoke-UpgradeFixture checkdraft $root
-        Write-Output "Verified v0.4.0 to v0.5.0 portable data compatibility in $scratch"
+        Assert-ProfileFiles $root ($lessonFiles + $savedScene)
+        # Entering 04-10 changes the recent list. Render a second copy so
+        # the original fixture remains available for further checks.
+        $sceneRoot = Join-Path $scratch '场景重开'
+        Copy-Item -LiteralPath $root -Destination $sceneRoot -Recurse
+        Test-ProfileClient $newClient $sceneRoot (Join-Path $scratch 'sequence.png') 'sequence'
+        if (!(Test-Path -LiteralPath (Join-Path $sceneRoot 'TaskFlow/04-10/Cargo.toml'))) {
+            throw 'The upgraded client did not open 04-10.'
+        }
+        Test-ProfileClient $newClient $sceneRoot (Join-Path $scratch 'files.png') 'files'
+        if (!(Test-Path -LiteralPath (Join-Path $sceneRoot 'TaskFlow/05-10/Cargo.toml'))) {
+            throw 'The upgraded client did not open 05-10.'
+        }
+        if (Get-ChildItem -LiteralPath $sceneRoot -Directory -Filter 'sequence-*') {
+            throw 'Opening a self-test must not compile or run learner code.'
+        }
+        Assert-ProfileFiles $sceneRoot ($lessonFiles + $savedScene)
+        Invoke-UpgradeFixture checkreopen $sceneRoot
+        Write-Output "Verified v$versionFrom to v$targetVersion portable upgrade, saved 04-10 scenario, drafts, passes and snapshots for both lessons in $scratch"
     }
 
     # Installation changes the current user's Start menu. Run this part only
@@ -143,10 +209,10 @@ try {
             $hash = (Get-FileHash -LiteralPath $Path).Hash
             Write-Output "Checking $Path version=$version SHA-256=$hash"
             if ($hash -ne $built) { throw "Expected build hash $built" }
-            if ($version -ne '0.5.0') { throw "Unexpected installed version '$version'." }
+            if ($version -ne $targetVersion) { throw "Unexpected installed version '$version'." }
             Assert-LinkTarget $link $Path
             $entry = Get-ItemProperty $reg
-            if ($entry.DisplayVersion -ne '0.5.0' -or $entry.DisplayName -notlike 'RustLab*' -or
+            if ($entry.DisplayVersion -ne $targetVersion -or $entry.DisplayName -notlike 'RustLab*' -or
                 $entry.InstallLocation.TrimEnd('\') -ne (Split-Path $Path) -or
                 !(Test-Path -LiteralPath $entry.UninstallString.Trim('"'))) { throw 'Invalid per-user uninstall registration.' }
         }
@@ -256,6 +322,39 @@ try {
         Invoke-UpgradeFixture checkdraft $profileDir
         Invoke-UpgradeFixture checkdraft $custom04
         Write-Output 'Verified v0.4.0 in-place upgrade, settings, earlier records and v0.5.0 drafts after uninstall.'
+
+        # The official v0.5.0 installer must upgrade in place with an
+        # existing practice draft, lesson sources and a real taskflow.json.
+        $setup05 = Join-Path $scratch 'RustLab-0.5.0-Setup-x64.exe'
+        Invoke-WebRequest -Uri "$release/v0.5.0/RustLab-0.5.0-Setup-x64.exe" -OutFile $setup05 -MaximumRetryCount 2
+        if ((Get-FileHash -LiteralPath $setup05).Hash -ne '648FD25129EEDECB86A89BDF2257A906087DCE79D09785A48C89513D6AA1A0A1') {
+            throw 'Unexpected v0.5.0 installer hash.'
+        }
+        $custom05 = Join-Path $scratch 'v05 自定义学习档案'
+        $env:RUSTLAB_HOME = $custom05
+        Invoke-UpgradeFixture seed04 $custom05
+        Invoke-UpgradeFixture draft $custom05
+        Invoke-Silent $setup05
+        if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne '0.5.0' -or
+            (Get-ItemProperty $reg).DisplayVersion -ne '0.5.0') { throw 'v0.5.0 setup failed.' }
+        Assert-LinkTarget $link $exe
+        foreach ($root in $profileDir, $custom05) {
+            Invoke-UpgradeFixture checkdraft $root
+            Assert-ProfileFiles $root $lessonFiles -Initialize
+        }
+        Invoke-Silent $setup
+        Assert-Installed $exe
+        foreach ($root in $profileDir, $custom05) {
+            Invoke-UpgradeFixture checkdraft $root
+            Assert-ProfileFiles $root $lessonFiles
+            Assert-ProfileFiles $root $savedScene -Initialize
+        }
+        Uninstall-Setup $exe
+        foreach ($root in $profileDir, $custom05) {
+            Invoke-UpgradeFixture checkdraft $root
+            Assert-ProfileFiles $root ($lessonFiles + $savedScene)
+        }
+        Write-Output 'Verified v0.5.0 upgrade and uninstall with default and custom profiles, old progress, settings, practice drafts, 04-10 scenarios and 05-10 data.'
     }
 
     Write-Output "SHA-256 $hash"

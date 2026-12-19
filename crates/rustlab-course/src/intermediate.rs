@@ -252,7 +252,7 @@ assert!(decode("{").is_err());"#));
 
     out.push(unit(5,10, "阶段考核 · 重启后找回任务",
         "实现 sync。读取 JSON 清单，文件不存在时从空列表开始。传入 Some(task) 就追加并保存，传入 None 只读。损坏的数据必须保留并返回 InvalidData。",
-        "这次把文件系统、反序列化和错误传播放到同一条路径上。只把 NotFound 解释为首次运行，其他 I/O 错误继续上报。练习会在当前项目目录下维护 taskflow.json，试着重复运行并观察文件。",
+        "这次把文件系统、反序列化和错误传播放到同一条路径上。只把 NotFound 解释为首次运行，其他 I/O 错误继续上报。只读时不要创建或改写文件。\n\n运行练习会在当前项目中使用 taskflow.json。「连续自测」另用临时文件，逐步对照返回的清单与文件内容。尝试追加到损坏的 JSON 时，除了检查错误类型，还要核对原文件的每个字节。自测不计分。",
         "先匹配 read_to_string 的错误种类。用 io::Error::new 包装解析错误，确认读取成功后再写入。", &[JSON, TEMP],
         &format!("{model}use std::{{fs, io, path::Path}};\n"),
         r#"let example = Task { title: "写周报".into(), done: false };

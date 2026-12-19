@@ -18,6 +18,7 @@ pub(super) enum Command {
     Motion,
     Guide,
     Terminal,
+    Sequence,
     GuideSide,
     Compact,
     ResetLayout,
@@ -127,6 +128,28 @@ impl App {
                 "Ctrl + J",
                 "terminal console",
             );
+            if self.has_sequence() {
+                add(
+                    Command::Sequence,
+                    "工作台",
+                    if self.sequence_visible() {
+                        "收起连续自测"
+                    } else {
+                        "打开连续自测"
+                    },
+                    "F6",
+                    "连续自测 逐步对照 sequence",
+                );
+                if !busy {
+                    add(
+                        Command::Run(Action::Sequence),
+                        "工作台",
+                        "运行连续自测",
+                        "Ctrl + F6",
+                        "sequence",
+                    );
+                }
+            }
             if !busy {
                 add(
                     Command::Run(Action::Run),
@@ -513,8 +536,9 @@ impl App {
                 self.motion.finish();
                 self.attempt(|s| s.db.save(&s.state));
             }
-            Command::Guide => self.wide = !self.wide,
-            Command::Terminal => self.run.expanded = !self.run.expanded,
+            Command::Guide => self.toggle_guide(ctx),
+            Command::Terminal => self.toggle_terminal(),
+            Command::Sequence => self.toggle_sequence(),
             Command::GuideSide => self.state.layout.guide_right = !self.state.layout.guide_right,
             Command::Compact => self.state.layout.compact_nav = !self.state.layout.compact_nav,
             Command::ResetLayout => self.reset_layout(ctx),
@@ -524,7 +548,12 @@ impl App {
                 s.toast("已保存");
                 Ok(())
             }),
-            Command::Run(a) => self.launch(a),
+            Command::Run(a) => {
+                if a == Action::Sequence {
+                    self.open_sequence();
+                }
+                self.launch(a);
+            }
             Command::Edit(action) => self.work.editor.request(action),
             Command::Compare => self.compare(),
             Command::Stop => self.stop_job(),

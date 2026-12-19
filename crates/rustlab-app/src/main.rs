@@ -171,7 +171,7 @@ struct App {
 fn root_dir() -> Result<PathBuf> {
     // The standalone preview cannot accidentally open the installed profile,
     // even if launched directly or from a terminal with RUSTLAB_HOME set.
-    if cfg!(feature = "preview-0410") {
+    if cfg!(any(feature = "preview-0410", feature = "preview-0510")) {
         return Ok(std::env::current_exe()?
             .parent()
             .context("找不到试用版目录")?
@@ -193,7 +193,9 @@ fn main() -> eframe::Result<()> {
         viewport: ViewportBuilder::default()
             .with_inner_size([1320., 840.])
             .with_min_inner_size([940., 620.])
-            .with_title(if cfg!(feature = "preview-0410") {
+            .with_title(if cfg!(feature = "preview-0510") {
+                "RustLab  ·  05-10 文件读写  ·  独立试用版"
+            } else if cfg!(feature = "preview-0410") {
                 "RustLab  ·  04-10 连续自测  ·  独立试用版"
             } else {
                 "RustLab  ·  Rust 交互式学习"
@@ -212,9 +214,12 @@ fn main() -> eframe::Result<()> {
             rustlab_editor::prepare_highlighting(&cc.egui_ctx);
             setup(&cc.egui_ctx);
             let app = App::new(root_dir()?)?;
-            #[cfg(feature = "preview-0410")]
+            #[cfg(any(feature = "preview-0410", feature = "preview-0510"))]
             let app = {
                 let mut preview = app;
+                #[cfg(feature = "preview-0510")]
+                preview.open_file_trial()?;
+                #[cfg(not(feature = "preview-0510"))]
                 preview.open_sequence_trial()?;
                 preview
             };
@@ -293,6 +298,10 @@ impl App {
                 Ok("learn") => app.load_lesson(24, Mode::Sample)?,
                 Ok("sequence") => {
                     app.load_lesson(sequence::LESSON, Mode::Task)?;
+                    app.open_sequence();
+                }
+                Ok("files") => {
+                    app.load_lesson(sequence::FILE_LESSON, Mode::Task)?;
                     app.open_sequence();
                 }
                 Ok("lab") => {
@@ -496,7 +505,7 @@ impl App {
             ..Default::default()
         };
         if self.has_sequence() {
-            self.run.sequence.load(&self.db.root);
+            self.run.sequence.load_lesson(&self.db.root, &self.work.key);
         }
         if mode == Mode::Practice {
             self.current_progress().visited = true;

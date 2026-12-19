@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','sequence','sequence-small','stop','normal','zoom','lab','narrow')]
+    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','sequence','sequence-small','files','files-small','stop','normal','zoom','lab','narrow')]
     [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','stop','normal','zoom','lab','narrow')
 )
 
@@ -43,6 +43,8 @@ try {
         } else {
             $indices = if ($name -in 'sequence','sequence-small') {
                 10,20,24,30,38,54,72,105,126,144,181,196,200,206,213,228,265,283,318,358,429,460,480
+            } elseif ($name -in 'files','files-small') {
+                10,20,24,30,38,54,72,97,113,140,165,204,224,266,288,330,359,379,403,433,456,479,500,519,541,575,620,645,690,730
             } elseif ($name -eq 'practice') {
                 9,28,66,87,113,166,208
             } elseif ($name -in 'conflict','conflict-small') {

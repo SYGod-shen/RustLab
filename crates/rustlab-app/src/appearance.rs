@@ -99,7 +99,9 @@ impl App {
             ui,
             format!(
                 "RustLab  v{}     ·     自动记住窗口位置与面板布局",
-                if cfg!(feature = "preview-0410") {
+                if cfg!(feature = "preview-0510") {
+                    "0.6.0-preview.2  ·  05-10 独立试用"
+                } else if cfg!(feature = "preview-0410") {
                     "0.6.0-preview.1  ·  04-10 独立试用"
                 } else {
                     env!("CARGO_PKG_VERSION")

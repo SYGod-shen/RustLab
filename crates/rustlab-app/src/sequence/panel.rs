@@ -98,7 +98,12 @@ impl App {
                 motion::reveal(
                     &mut ui,
                     "scene",
-                    (p.book.index, p.view.raw, p.view.previous_inputs),
+                    (
+                        p.book.index,
+                        p.file_scene.map(|scene| scene as usize),
+                        p.view.raw,
+                        p.view.previous_inputs,
+                    ),
                     |ui| p.timeline(ui, stale),
                 );
             });
@@ -108,6 +113,7 @@ impl App {
     fn sequence_header(&mut self, ui: &mut Ui, small: bool) {
         let c = palette(ui.ctx());
         let mut choose = None;
+        let mut choose_file = None;
         let mut edit = None;
         let mut run = false;
         let mut go_back = false;
@@ -126,6 +132,21 @@ impl App {
             pill(ui, "不计分", c.accent);
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal(|ui| {
+                    if let Some(selected) = panel.file_scene {
+                        for (scene, label) in [
+                            (files::Scenario::ReadWrite, "读写清单"),
+                            (files::Scenario::Corrupt, "损坏保护"),
+                        ] {
+                            if tab(ui, label, selected == scene) {
+                                choose_file = Some(scene);
+                            }
+                        }
+                        if !compact {
+                            ui.separator();
+                            caption(ui, "临时文件  /  taskflow.json");
+                        }
+                        return;
+                    }
                     if small && panel.custom() {
                         scenario_menu(ui, panel, true, &mut choose);
                     } else {
@@ -184,7 +205,7 @@ impl App {
                 };
                 toggle_history = tab(ui, label, panel.view.previous_inputs);
             }
-            let run_label = if panel.record().is_some() {
+            let run_label = if panel.record().is_some() || panel.file_record().is_some() {
                 if small {
                     "重新运行"
                 } else {
@@ -215,12 +236,19 @@ impl App {
                     run = button.inner;
                     button
                         .response
-                        .on_hover_text("用当前代码从初始清单运行    Ctrl + F6");
+                        .on_hover_text(if panel.file_scene.is_some() {
+                            "用当前代码在新的临时目录中运行    Ctrl + F6"
+                        } else {
+                            "用当前代码从初始清单运行    Ctrl + F6"
+                        });
                 }
             });
         });
         if let Some(i) = choose {
             self.run.sequence.choose(i);
+        }
+        if let Some(scene) = choose_file {
+            self.run.sequence.select_file(scene);
         }
         if let Some(blank) = edit {
             self.edit_scene(blank);

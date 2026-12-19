@@ -91,12 +91,20 @@ impl App {
         ctx.screen_rect().height() < 654. || ctx.screen_rect().width() < 945.
     }
 
-    fn toggle_guide(&mut self, ctx: &Context) {
+    pub(super) fn toggle_guide(&mut self, ctx: &Context) {
         if self.sequence_visible() && Self::compact_sequence(ctx) {
             self.back_to_code();
             self.wide = false;
         } else {
             self.wide = !self.wide;
+        }
+    }
+
+    pub(super) fn toggle_terminal(&mut self) {
+        if self.run.tab == sequence::TAB {
+            self.toggle_sequence();
+        } else {
+            self.run.expanded = !self.run.expanded;
         }
     }
 
@@ -117,13 +125,7 @@ impl App {
             self.compare();
         }
         if shortcuts && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::J)) {
-            if self.sequence_visible() {
-                self.back_to_code();
-            } else if self.run.tab == sequence::TAB {
-                self.open_sequence();
-            } else {
-                self.run.expanded = !self.run.expanded;
-            }
+            self.toggle_terminal();
         }
         if shortcuts && !free && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::B)) {
             self.toggle_guide(ctx);
@@ -215,11 +217,7 @@ impl App {
                                 self.launch(Action::Test);
                             }
                             if self.has_sequence() && tab_hint(ui, "连续自测", self.sequence_visible(), "展开或收起    F6\n运行当前场景    Ctrl + F6\n切换步骤    Alt + Page Up / Page Down") {
-                                if self.sequence_visible() {
-                                    self.back_to_code();
-                                } else {
-                                    self.open_sequence();
-                                }
+                                self.toggle_sequence();
                             }
                             if self.mode == Mode::Sample && primary(ui, "进入练习  →") {
                                 self.nav.send(Intent::Load(idx, Mode::Task));
@@ -799,6 +797,8 @@ impl App {
                 ui,
                 if self.mode == Mode::Practice {
                     "复练草稿单独保存，不会覆盖原题或增加已通过课程数。"
+                } else if self.has_sequence() {
+                    "按 F6 逐步自测，按 Ctrl + F6 重跑。自测不计分，只有提交验收才会更新成绩。"
                 } else {
                     "补全练习代码后提交验收，全部测试通过才能完成本节。"
                 },

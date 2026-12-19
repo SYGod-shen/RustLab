@@ -9,6 +9,9 @@ impl App {
         }
         let before = self.state.layout;
         self.shortcuts(ctx);
+        if self.page != Page::Learn || self.dialog.is_some() || !ctx.input(|i| i.focused) {
+            self.run.sequence.suspend_replay(ctx.input(|i| i.time));
+        }
         self.editor_area = None;
         let age = self.motion.begin(ctx, self.page, self.screenshot.is_some());
         self.footer(ctx);

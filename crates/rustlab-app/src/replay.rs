@@ -23,6 +23,8 @@ enum Scenario {
     Practice,
     Sequence,
     SequenceSmall,
+    Files,
+    FilesSmall,
     Stop,
     Timings,
 }
@@ -48,6 +50,8 @@ impl Scenario {
                 "--practice" => return Self::Practice,
                 "--sequence" => return Self::Sequence,
                 "--sequence-small" => return Self::SequenceSmall,
+                "--files" => return Self::Files,
+                "--files-small" => return Self::FilesSmall,
                 "--stop" => return Self::Stop,
                 "--timings" => return Self::Timings,
                 _ => {}
@@ -75,6 +79,8 @@ impl Scenario {
             Self::Practice => ("practice-replay", 208),
             Self::Sequence => ("sequence-replay", 480),
             Self::SequenceSmall => ("sequence-small-replay", 480),
+            Self::Files => ("files-replay", 730),
+            Self::FilesSmall => ("files-small-replay", 730),
             Self::Stop => ("stop-replay", 60),
             Self::Timings => ("timings", 680),
         }
@@ -92,6 +98,7 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
             | Scenario::ConflictSmall
             | Scenario::Practice
             | Scenario::SequenceSmall
+            | Scenario::FilesSmall
     );
     if narrow {
         options.viewport = options.viewport.with_inner_size([940., 620.]);
@@ -124,12 +131,23 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
             if !matches!(scenario, Scenario::Semantic | Scenario::Strings) {
                 app.state.rust_analyzer = Some(false);
             }
-            if matches!(scenario, Scenario::Sequence | Scenario::SequenceSmall) {
+            if matches!(
+                scenario,
+                Scenario::Sequence
+                    | Scenario::SequenceSmall
+                    | Scenario::Files
+                    | Scenario::FilesSmall
+            ) {
                 app.state.offline = true;
                 app.state.light = narrow;
                 app.state.reduce_motion = narrow;
                 set_motion_enabled(ctx, !narrow);
-                app.open_sequence_trial()?;
+                if matches!(scenario, Scenario::Files | Scenario::FilesSmall) {
+                    app.open_file_trial()?;
+                    fs::write(app.work.dir.join("taskflow.json"), "项目内的模拟数据")?;
+                } else {
+                    app.open_sequence_trial()?;
+                }
             } else if scenario == Scenario::Zoom {
                 app.page = Page::Settings;
             } else if scenario == Scenario::Strings {
@@ -292,6 +310,18 @@ impl eframe::App for Replay {
                 });
             }
         };
+        if matches!(self.scenario, Scenario::Files | Scenario::FilesSmall) {
+            match self.step {
+                542 => key(Modifiers::CTRL, Key::A),
+                545 => raw
+                    .events
+                    .push(Event::Paste(self.app.lesson().solution.clone())),
+                558 => key(Modifiers::NONE, Key::F6),
+                579 | 650 => key(Modifiers::CTRL, Key::F6),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
         if matches!(self.scenario, Scenario::Sequence | Scenario::SequenceSmall) {
             match self.step {
                 285 => key(Modifiers::CTRL, Key::A),
@@ -576,6 +606,42 @@ impl eframe::App for Replay {
             }
         });
         self.app.update(ctx, frame);
+        let files = matches!(self.scenario, Scenario::Files | Scenario::FilesSmall);
+        if files {
+            self.find_target(ctx);
+            if matches!(self.step, 21 | 375 | 582 | 655) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(240),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            match self.step {
+                10 => assert!(self.app.sequence_visible() && self.app.run.job.is_none()),
+                54 | 72 | 266 | 645 => self.app.run.sequence.verify_step(2, false),
+                113 | 330 => self.app.run.sequence.verify_step(3, false),
+                140 | 403 | 433 => self.app.run.sequence.verify_step(0, false),
+                204 => self.app.run.sequence.verify_step(1, false),
+                541 => assert!(!self.app.sequence_visible()),
+                575 => {
+                    assert_eq!(self.app.work.files[MAIN], self.app.lesson().solution);
+                    assert!(self.app.sequence_visible());
+                }
+                620 => self.app.run.sequence.verify_step(0, true),
+                690 | 730 => {
+                    self.app.run.sequence.verify_step(3, true);
+                    assert_eq!(self.app.total(), 0);
+                    assert_eq!(self.app.prog(sequence::FILE_LESSON).failures, 0);
+                    assert_eq!(
+                        fs::read_to_string(self.app.work.dir.join("taskflow.json")).unwrap(),
+                        "项目内的模拟数据"
+                    );
+                }
+                _ => {}
+            }
+        }
         let sequence = matches!(self.scenario, Scenario::Sequence | Scenario::SequenceSmall);
         if sequence {
             self.find_target(ctx);
@@ -970,44 +1036,78 @@ impl eframe::App for Replay {
             println!("frame {}  {:?}", self.step, self.app.page);
             self.logged = Some(self.app.page);
         }
-        let capture = if sequence && std::env::var_os("RUSTLAB_REPLAY_ALL_FRAMES").is_some() {
-            true
-        } else if sequence {
-            matches!(
-                self.step,
-                10 | 20
-                    | 24
-                    | 30
-                    | 38
-                    | 54
-                    | 72
-                    | 105
-                    | 126
-                    | 144
-                    | 181
-                    | 196
-                    | 200
-                    | 206
-                    | 213
-                    | 228
-                    | 265
-                    | 283
-                    | 318
-                    | 358
-                    | 429
-                    | 460
-                    | 480
-            )
-        } else if practice {
-            matches!(self.step, 9 | 28 | 66 | 87 | 113 | 166 | 208)
-        } else {
-            (!borrowing && !conflict)
-                || (conflict && matches!(self.step, 35 | 48 | 61 | 82 | 98 | 113 | 155))
-                || matches!(
+        let capture =
+            if (sequence || files) && std::env::var_os("RUSTLAB_REPLAY_ALL_FRAMES").is_some() {
+                true
+            } else if files {
+                matches!(
                     self.step,
-                    3 | 21 | 37 | 50 | 68 | 96 | 124 | 172 | 216 | 236 | 288
+                    10 | 20
+                        | 24
+                        | 30
+                        | 38
+                        | 54
+                        | 72
+                        | 97
+                        | 113
+                        | 140
+                        | 165
+                        | 204
+                        | 224
+                        | 266
+                        | 288
+                        | 330
+                        | 359
+                        | 379
+                        | 403
+                        | 433
+                        | 456
+                        | 479
+                        | 500
+                        | 519
+                        | 541
+                        | 575
+                        | 620
+                        | 645
+                        | 690
+                        | 730
                 )
-        };
+            } else if sequence {
+                matches!(
+                    self.step,
+                    10 | 20
+                        | 24
+                        | 30
+                        | 38
+                        | 54
+                        | 72
+                        | 105
+                        | 126
+                        | 144
+                        | 181
+                        | 196
+                        | 200
+                        | 206
+                        | 213
+                        | 228
+                        | 265
+                        | 283
+                        | 318
+                        | 358
+                        | 429
+                        | 460
+                        | 480
+                )
+            } else if practice {
+                matches!(self.step, 9 | 28 | 66 | 87 | 113 | 166 | 208)
+            } else {
+                (!borrowing && !conflict)
+                    || (conflict && matches!(self.step, 35 | 48 | 61 | 82 | 98 | 113 | 155))
+                    || matches!(
+                        self.step,
+                        3 | 21 | 37 | 50 | 68 | 96 | 124 | 172 | 216 | 236 | 288
+                    )
+            };
         if self.step <= self.last && capture {
             ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::new(self.step)));
         }
@@ -1024,6 +1124,25 @@ impl eframe::App for Replay {
 fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
     let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
         &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if matches!(scenario, Scenario::Files | Scenario::FilesSmall) {
+        &[
+            (12, "运行这组操作"),
+            (56, "文件内容"),
+            (74, "返回对照"),
+            (98, "下一步"),
+            (116, "上一步"),
+            (128, "▶ 回放"),
+            (342, "损坏保护"),
+            (363, "运行这组操作"),
+            (405, "文件内容"),
+            (440, "返回对照"),
+            (461, "展开提示"),
+            (484, "原始输出"),
+            (502, "← 返回步骤"),
+            (524, "回到代码"),
+            (630, "读写清单"),
+            (700, "文件内容"),
+        ]
     } else if matches!(scenario, Scenario::Sequence | Scenario::SequenceSmall) {
         &[
             (12, "运行这组操作"),

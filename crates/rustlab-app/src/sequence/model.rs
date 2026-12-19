@@ -139,8 +139,12 @@ pub(super) struct Difference {
     pub status: bool,
 }
 
-impl Difference {
-    pub(super) fn any(self) -> bool {
+pub(super) trait Mismatch: Copy {
+    fn any(self) -> bool;
+}
+
+impl Mismatch for Difference {
+    fn any(self) -> bool {
         self.length || self.titles != Titles::Same || self.status
     }
 }
@@ -189,23 +193,31 @@ pub(super) enum End {
     Incomplete,
 }
 
+/// Both lessons retain the observations and expectations that produced the
+/// result. A partial run can explain a mismatch, but can never pass.
 #[derive(Debug)]
-pub(super) struct Report {
-    pub scenario: Scenario,
-    pub expected: Vec<List>,
-    pub actual: Vec<Observation>,
-    pub differences: Vec<Difference>,
+pub(super) struct Run<S, E, A, D> {
+    pub scenario: S,
+    pub expected: Vec<E>,
+    pub actual: Vec<A>,
+    pub differences: Vec<D>,
     pub end: End,
     pub first: Option<usize>,
 }
 
-impl Report {
-    pub(super) fn new(scenario: Scenario, actual: Vec<Observation>, end: End) -> Self {
-        let expected = scenario.expected();
+impl<S, E, A, D: Mismatch> Run<S, E, A, D> {
+    pub(super) fn compare(
+        scenario: S,
+        expected: Vec<E>,
+        actual: Vec<A>,
+        end: End,
+        compare: impl Fn(usize, &A, &E) -> D,
+    ) -> Self {
         let differences: Vec<_> = actual
             .iter()
             .zip(&expected)
-            .map(|(a, b)| a.compare(b))
+            .enumerate()
+            .map(|(i, (a, e))| compare(i, a, e))
             .collect();
         let first = differences.iter().position(|d| d.any());
         let end = if end == End::Complete && actual.len() != expected.len() {
@@ -230,15 +242,7 @@ impl Report {
     pub(super) fn focus(&self) -> usize {
         self.first
             .unwrap_or(self.actual.len())
-            .min(self.scenario.steps.len().saturating_sub(1))
-    }
-
-    pub(super) fn before(&self, step: usize) -> Option<&List> {
-        if step == 0 {
-            Some(&self.scenario.initial)
-        } else {
-            self.actual.get(step - 1).map(|a| &a.items)
-        }
+            .min(self.expected.len().saturating_sub(1))
     }
 
     pub(super) fn missing(&self, step: usize) -> &'static str {
@@ -248,6 +252,23 @@ impl Report {
             End::Panic => "未执行",
             End::Stopped => "已停止 · 无记录",
             _ => "未获得完整记录",
+        }
+    }
+}
+
+pub(super) type Report = Run<Scenario, List, Observation, Difference>;
+
+impl Report {
+    pub(super) fn new(scenario: Scenario, actual: Vec<Observation>, end: End) -> Self {
+        let expected = scenario.expected();
+        Self::compare(scenario, expected, actual, end, |_, a, b| a.compare(b))
+    }
+
+    pub(super) fn before(&self, step: usize) -> Option<&List> {
+        if step == 0 {
+            Some(&self.scenario.initial)
+        } else {
+            self.actual.get(step - 1).map(|a| &a.items)
         }
     }
 }

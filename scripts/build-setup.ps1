@@ -1,17 +1,25 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$OutputDirectory = 'dist')
+param(
+    [string]$OutputDirectory = 'dist',
+    [string]$ToolDirectory
+)
 $ErrorActionPreference = 'Stop'
 
 function Get-CheckedFile($Url, $Path, $Hash) {
-    Invoke-WebRequest -Uri $Url -OutFile $Path
+    if ($ToolDirectory) {
+        $source = Join-Path $ToolDirectory ([IO.Path]::GetFileName($Url))
+        Copy-Item -LiteralPath $source -Destination $Path
+    } else {
+        Invoke-WebRequest -Uri $Url -OutFile $Path -MaximumRetryCount 2
+    }
     if ((Get-FileHash -LiteralPath $Path).Hash -ne $Hash) { throw "SHA-256 mismatch for $Url" }
 }
 
 $dist = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $app = Join-Path $dist 'RustLab/RustLab.exe'
 $version = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
-if ($version -ne '0.5.0') { throw "Expected the 0.5.0 Windows build, found $version" }
+if ($version -ne '0.6.0') { throw "Expected the 0.6.0 Windows build, found $version" }
 $appHash = (Get-FileHash -LiteralPath $app).Hash
 $work = [IO.Directory]::CreateTempSubdirectory('rustlab-inno-').FullName
 $compiler = Join-Path $work 'inno.exe'
@@ -31,5 +39,11 @@ try {
     Write-Output "$name SHA-256 $hash"
     if ($env:GITHUB_STEP_SUMMARY) { "$name SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY }
 } finally {
-    Remove-Item -LiteralPath $work -Recurse -Force
+    $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+    $created = Get-Item -LiteralPath $work
+    if ($created.Parent.FullName -ne $temp -or $created.Name -notlike 'rustlab-inno-*' -or
+        ($created.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Unexpected compiler scratch path: $work"
+    }
+    Remove-Item -LiteralPath $created.FullName -Recurse -Force
 }
