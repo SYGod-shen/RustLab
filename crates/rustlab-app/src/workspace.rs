@@ -222,7 +222,7 @@ impl App {
                             if self.mode.submittable() && primary(ui, "提交验收") {
                                 self.launch(Action::Test);
                             }
-                            if self.has_case_lab() && tab_hint(ui,"写测试", self.case_lab_visible(), "展开或收起    F6\n检验用例    Ctrl + F6\n测我的代码    Ctrl + Shift + F6\n运行全部    F8") {
+                            if self.has_case_lab() && tab_hint(ui,"写测试", self.case_lab_visible(), "展开或收起    F6\n检验用例    Ctrl + F6\n我的测试    Shift + F8\n测我的代码或选中用例    Ctrl + Shift + F6\n运行全部    F8") {
                                 self.toggle_case_lab();
                             }
                             if self.has_sequence() && tab_hint(ui, "连续自测", self.sequence_visible(), "展开或收起    F6\n运行当前场景    Ctrl + F6\n切换步骤    Alt + Page Up / Page Down") {
@@ -806,6 +806,8 @@ impl App {
                 ui,
                 if self.mode == Mode::Practice {
                     "复练草稿单独保存，不会覆盖原题或增加已通过课程数。"
+                } else if self.has_regressions() {
+                    "按 F6 连续自测，Ctrl + F6 重跑。用 Alt + F8 把当前场景保存为回归测试，Shift + F8 查看。只有提交验收才计分。"
                 } else if self.has_sequence() {
                     "按 F6 逐步自测，按 Ctrl + F6 重跑。自测不计分，只有提交验收才会更新成绩。"
                 } else if self.has_case_lab() {

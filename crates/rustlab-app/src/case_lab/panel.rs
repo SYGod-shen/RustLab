@@ -193,7 +193,14 @@ impl Panel {
             self.looking_at_results = top.y + 70. < ui.clip_rect().top();
             self.inputs(ui, screen);
             ui.separator();
+            let result_top = ui.cursor().top();
             self.results(ui, screen);
+            // Leave enough scroll range for even a short comparison to
+            // fill the viewport without a partial line from the input form.
+            let remaining = ui.clip_rect().height() - (ui.cursor().top() - result_top);
+            if remaining > 0. {
+                ui.allocate_space(vec2(1., remaining));
+            }
             if let Some(results) = focus {
                 let (pos, align) = if results {
                     (ui.cursor().min, Align::BOTTOM)

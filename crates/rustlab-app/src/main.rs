@@ -329,6 +329,14 @@ impl App {
                     app.load_lesson(case_lab::LESSON, Mode::Task)?;
                     app.open_case_lab();
                 }
+                Ok("batch") => {
+                    app.load_lesson(case_lab::LESSON, Mode::Task)?;
+                    app.open_saved_cases();
+                }
+                Ok("regression") => {
+                    app.load_lesson(sequence::LESSON, Mode::Task)?;
+                    app.open_regressions();
+                }
                 Ok("sequence") => {
                     app.load_lesson(sequence::LESSON, Mode::Task)?;
                     app.open_sequence();

@@ -67,7 +67,7 @@ jobs:
       - name: Build Chinese per-user setup and SHA-256
         run: pwsh -NoProfile -File ./scripts/build-setup.ps1
 
-      - name: Test ZIP, Chinese wizard, v0.3.3, v0.4.0 and v0.5.0 upgrades, removal and self-test retention
+      - name: Test ZIP, Chinese wizard, upgrades from v0.3.3, v0.4.0, v0.5.0 and v0.6.0, reinstall and data retention
         run: pwsh -NoProfile -File ./scripts/test-package.ps1 -CheckInstallation
 
       - name: Run formatting, Clippy, tests, rust-analyzer and course audit
@@ -86,7 +86,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/RustLab-0.6.0-Setup-x64.exe
+          path: dist/RustLab-0.7.0-Setup-x64.exe
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -95,7 +95,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/RustLab-0.6.0-Setup-x64.exe.sha256
+          path: dist/RustLab-0.7.0-Setup-x64.exe.sha256
           archive: false
           if-no-files-found: error
           retention-days: 14

@@ -110,6 +110,26 @@ fn panel_resizes_and_keyboard_restores_the_editor_without_leaking_into_other_les
 }
 
 #[test]
+fn compact_results_do_not_leave_a_clipped_assertion_under_the_tabs() -> Result<()> {
+    let mut s = trial("compact-results", true)?;
+    s.point_and_click("应该找到");
+    let preview = "assert!(matches(\"阅读 Rust 书籍\", \"阅读\"));";
+    assert!(has(&s, preview));
+    s.point_and_click("看结果");
+    s.wait(5);
+    s.center("这条测试能发现错误吗？");
+    assert!(
+        !has(&s, preview),
+        "the previous section still peeks through"
+    );
+    s.point_and_click("改用例");
+    s.wait(5);
+    assert!(has(&s, preview));
+    assert!(s.app.run.job.is_none());
+    close(s.app)
+}
+
+#[test]
 fn small_window_hints_never_fill_an_answer_and_tabs_keep_raw_string_literals() -> Result<()> {
     let mut s = trial("personal-small", true)?;
     s.point_and_click("提示");

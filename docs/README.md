@@ -14,6 +14,7 @@
 | v0.4 | [交互式教学](v0.4-requirements.md) | [v0.4.0 正式版说明](v0.4.0.md) · 所有权与借用、八个时间轴、中文安装与升级 |
 | v0.5 | [看懂报错，独立改对](v0.5-requirements.md) | [v0.5.0 正式版说明](v0.5.0.md) · 四类编译诊断、二十节课的验收反馈、三道复练 |
 | v0.6 | [连续自测，找到第一处偏差](v0.6-requirements.md) | [v0.6.0 正式版说明](v0.6.0.md) · 04-10 清单顺序与自编场景、05-10 文件读写与损坏保护 |
+| v0.7 | [自己写出能发现错误的测试](v0.7-requirements.md) | [v0.7.0 候选说明](v0.7.0.md) · 07-08 手写与批量测试、04-10 场景转回归测试 |
 
 ## 按任务查看
 
@@ -26,6 +27,7 @@
 | 读写与对比代码 | [编辑操作回放](editor.gif) · [窄窗口](editor-narrow.png) · [版本差异](editor-diff.png) |
 | 理解补全来源 | [基础名称](autocomplete.gif) · [跨模块字段和方法](semantic.gif) · [字符串成员](string-completion.gif) · [参数提示](semantic-signature.png) |
 | 找出多次操作中的第一次偏差 | [清单顺序](v06-list-order.png) · [完成了哪一项](v06-list-next.png) · [返回值与落盘内容](v06-file-return.png) · [损坏文件字节对照](v06-byte-check.png) |
+| 设计反例和保存回归测试 | [07-08 三样本对照](v07-search.png) · [批量运行](v07-batch.png) · [04-10 顺序偏差](v07-order.png) · [未验证的下一步](v07-unverified.png) |
 
 ## 如何复查
 
@@ -37,6 +39,7 @@ pwsh -NoProfile -File .\scripts\verify.ps1 -Courses -Analyzer
 .\scripts\replay.ps1 -Scene editor,editor-small,autocomplete,semantic,strings
 .\scripts\replay.ps1 -Scene borrow,borrow-small,conflict,conflict-small,practice
 .\scripts\replay.ps1 -Scene sequence,sequence-small,files,files-small
+.\scripts\replay.ps1 -Scene case,case-small,batch,batch-small,regression,regression-small
 ```
 
 [验证脚本](../scripts/verify.ps1)覆盖格式、严格 Clippy、工作区测试、真实运行器、课程审计和分析器集成。[回放脚本](../scripts/replay.ps1)使用 `target` 下的临时数据与原生窗口，逐帧校验输出。部分演示动图缩短了编译和索引等待并延长了菜单停留时间，不能用作性能基准。

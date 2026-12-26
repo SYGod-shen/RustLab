@@ -1,4 +1,4 @@
-//! Build known pre-v0.5 profiles from raw SQLite, then check compatibility
+//! Build known pre-v0.7 profiles from raw SQLite, then check compatibility
 //! with the same storage API as the client. Only seed a fresh directory.
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
@@ -13,11 +13,17 @@ const CODE: &str = "fn main() { /* 我的练习 */ }\n";
 const KEY: &str = "03-07-processed";
 const DRAFT: &str = "fn mark_processed(title: &mut String) -> usize {\n    let before = title.len();\n    todo!()\n}\nfn main() {}\n";
 const MARKER: &str = ".rustlab-upgrade-fixture";
-const GRADED: [&str; 2] = ["04-10", "05-10"];
+fn graded(version: &str) -> &'static [&'static str] {
+    if version == "06" {
+        &["04-10", "05-10", "07-08"]
+    } else {
+        &["04-10", "05-10"]
+    }
+}
 
-fn seed(root: &Path, v04: bool) -> Result<()> {
+fn seed(root: &Path, version: &str) -> Result<()> {
     fs::create_dir(root)?;
-    fs::write(root.join(MARKER), if v04 { "04" } else { "03" })?;
+    fs::write(root.join(MARKER), version)?;
     let source = root.join("TaskFlow/03-09/src/main.rs");
     fs::create_dir_all(source.parent().unwrap())?;
     fs::write(source, CODE)?;
@@ -28,12 +34,16 @@ fn seed(root: &Path, v04: bool) -> Result<()> {
             "03-07":{"visited":true,"passed":true,"last_file":"src/main.rs","line":3,"column":5}
         }
     });
-    for lesson in GRADED {
+    for &lesson in graded(version) {
         state["lessons"][lesson] = serde_json::json!({
             "visited": true, "passed": true, "failures": 0, "note": format!("旧版已通过 {lesson}")
         });
     }
-    if v04 {
+    if version == "06" {
+        // A passed lesson can still be in review after later failed attempts.
+        state["lessons"]["07-08"]["failures"] = serde_json::json!(2);
+    }
+    if version != "03" {
         state["lessons"]["03-05"] = serde_json::json!({"visited":true,"passed":true});
         state["lessons"]["03-08"] = serde_json::json!({"visited":true,"passed":true});
         state["scale"] = serde_json::json!(1.2);
@@ -50,7 +60,7 @@ fn seed(root: &Path, v04: bool) -> Result<()> {
           created TEXT NOT NULL DEFAULT (datetime('now','localtime')), data TEXT NOT NULL);
         INSERT INTO history(lesson,label,data) VALUES('03-09','手动保存','{"src/main.rs":"fn main() {}"}');
     "#)?;
-    for lesson in GRADED {
+    for &lesson in graded(version) {
         let snapshot = serde_json::json!({"src/main.rs": format!("// {lesson} 旧版快照")});
         connection.execute(
             "INSERT INTO history(lesson,label,data) VALUES(?1,'验收通过',?2)",
@@ -69,8 +79,11 @@ fn main() -> Result<()> {
     let mode = args.next().expect("fixture mode");
     let mode = mode.to_str().expect("expected an ASCII fixture mode");
     let root = PathBuf::from(args.next().expect("disposable profile path"));
-    if mode == "seed" || mode == "seed04" {
-        return seed(&root, mode == "seed04");
+    match mode {
+        "seed" => return seed(&root, "03"),
+        "seed04" => return seed(&root, "04"),
+        "seed06" => return seed(&root, "06"),
+        _ => {}
     }
     ensure!(
         matches!(mode, "check" | "draft" | "checkdraft" | "checkreopen"),
@@ -78,19 +91,32 @@ fn main() -> Result<()> {
     );
     ensure!(root.join("rustlab.db").is_file());
     let marker = fs::read_to_string(root.join(MARKER))?;
-    ensure!(marker == "03" || marker == "04", "not a test profile");
+    ensure!(
+        matches!(marker.as_str(), "03" | "04" | "06"),
+        "not a test profile"
+    );
     let store = Store::open(root)?;
     let mut state = store.load()?;
     let p = &state.lessons[LESSON];
     if mode == "checkreopen" {
-        // The new client explicitly opened both lessons, without submitting.
-        ensure!(state.current == 49 && state.seconds >= 321 && state.recent == [49, 39, 28, 26]);
+        // Opening 04-10 twice, 05-10 and 07-08 must not duplicate recent entries.
+        ensure!(
+            state.current == 67 && state.seconds >= 321 && state.recent == [67, 49, 39, 28, 26]
+        );
     } else {
         ensure!(state.current == 28 && state.seconds == 321 && state.recent == [28, 26]);
     }
-    for lesson in GRADED {
+    let expected_passes = match marker.as_str() {
+        "03" => 4,
+        "04" => 6,
+        _ => 7,
+    };
+    ensure!(state.lessons.values().filter(|p| p.passed).count() == expected_passes);
+    ensure!(state.lessons.values().filter(|p| p.review()).count() == usize::from(marker == "06"));
+    for &lesson in graded(&marker) {
         let previous = &state.lessons[lesson];
-        ensure!(previous.visited && previous.passed && previous.failures == 0);
+        let failures = if lesson == "07-08" { 2 } else { 0 };
+        ensure!(previous.visited && previous.passed && previous.failures == failures);
         ensure!(previous.note == format!("旧版已通过 {lesson}"));
         let passes = store.history(lesson)?;
         ensure!(passes.len() == 1 && passes[0].1.ends_with("验收通过"));
@@ -109,7 +135,7 @@ fn main() -> Result<()> {
     let history = store.history(LESSON)?;
     ensure!(history.len() == 1 && history[0].1.contains("手动保存"));
     ensure!(store.recover(LESSON, history[0].0)?["src/main.rs"] == "fn main() {}");
-    if marker == "04" {
+    if marker != "03" {
         ensure!(state.lessons["03-05"].passed && state.lessons["03-08"].passed);
         ensure!(state.scale == 1.2 && state.light && state.reduce_motion && state.accent == "ice");
         ensure!(
@@ -123,6 +149,7 @@ fn main() -> Result<()> {
         let p = &practice.progress;
         ensure!(state.practices.len() == 1 && !practice.due("2099-01-01"));
         ensure!(p.visited && !p.passed && p.note == "先记录原长度" && (p.line, p.column) == (2, 5));
+        ensure!(p.failures == 0 && p.last_file == "src/main.rs");
         ensure!(fs::read_to_string(store.path(KEY).join("src/main.rs"))? == DRAFT);
         let history = store.history(KEY)?;
         ensure!(history.len() == 1 && store.recover(KEY, history[0].0)?["src/main.rs"] == DRAFT);
@@ -147,5 +174,8 @@ fn main() -> Result<()> {
             store.opened(&state, KEY, &files)?;
         }
     }
+    println!(
+        "Verified {mode} profile v{marker}: {expected_passes}/120 passes, history, review, settings and sources."
+    );
     Ok(())
 }

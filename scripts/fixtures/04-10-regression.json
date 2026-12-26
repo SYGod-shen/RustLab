@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "next_id": 2,
+  "tests": [
+    {
+      "id": 1,
+      "name": "删除后完成首项",
+      "rule": 1,
+      "scene": {
+        "name": "删除末项",
+        "initial": [["甲", false], ["乙", false], ["丙", false]],
+        "steps": [{"Delete": 2}, {"Finish": 0}]
+      },
+      "expected": [
+        [["甲", false], ["乙", false]],
+        [["甲", true], ["乙", false]]
+      ]
+    }
+  ]
+}

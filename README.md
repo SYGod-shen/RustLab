@@ -2,16 +2,13 @@
 
 中文桌面课程，共 12 个阶段 120 节，面向有其他语言编程经验的 Rust 初学者。课程从命令行任务清单起步，逐步学习所有权、集合、抽象、测试、并发、异步和后端开发，最后交付可在本机启动的 TaskFlow 服务。
 
-**v0.6.0 正式版** 在 04-10 和 05-10 的「练习」中加入了[连续自测](#连续自测)。清单长度正确，为什么下一步完成了另一项？函数返回两项，为什么文件里只剩一项？按 F6 打开自测，逐步对照预期与实际结果。改好代码后按 Ctrl + F6 原样重跑。自测不计分。
+**v0.7.0 · 个人测试**　在 07-08 练习里写一条能找出错误的断言，在 04-10 把自编场景保存为回归测试。改完代码按 F8，再跑同一组测试。个人测试和连续自测都不计分，课程仍为 120 节。
 
-## 下载 v0.6.0 正式版
+[查看个人测试](#个人测试) · [安装与升级](#安装与升级) · [版本说明](docs/v0.7.0.md) · [从源代码开发](#从源代码开发)
 
-| Windows x64 下载 | 使用方式 | SHA-256 校验文件 |
-| --- | --- | --- |
-| **[中文安装包（EXE）](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-0.6.0-Setup-x64.exe)** | 首次安装，或从官方 v0.3.3、v0.4.0、v0.5.0 升级 | [安装包校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-0.6.0-Setup-x64.exe.sha256) |
-| **[便携版（ZIP）](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-windows-x64.zip)** | 解压后双击 `RustLab\RustLab.exe`，无需安装 | [便携版校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-windows-x64.zip.sha256) |
+## 下载和试用
 
-[v0.6.0 版本说明](docs/v0.6.0.md) · [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.6.0) · [安装与升级](#安装与升级) · [从源代码开发](#从源代码开发)
+正式发布的版本、Windows x64 中文安装包、便携 ZIP 和对应的 SHA-256 校验文件以 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/latest) 为准。开发分支和 CI 候选包可能包含尚未发布的功能。使用便携包时请先完整解压，再双击 `RustLab\RustLab.exe`。
 
 ## 版本需求与演示
 
@@ -23,6 +20,7 @@
 | v0.4 | [交互式教学](docs/v0.4-requirements.md) | [v0.4.0 正式版说明](docs/v0.4.0.md) · 所有权与借用对照、八个分步时间轴、中文安装向导 |
 | v0.5 | [看懂报错，独立改对](docs/v0.5-requirements.md) | [v0.5.0 正式版说明](docs/v0.5.0.md) · 关联诊断、[逐例验收](docs/v0.5.0.md#一次练习三个结果)、三道独立复练 |
 | v0.6 | [连续自测，找到第一处偏差](docs/v0.6-requirements.md) | [v0.6.0 正式版说明](docs/v0.6.0.md) · 自编清单、逐步回放、文件读写与损坏保护 |
+| v0.7 | [自己写出能发现错误的测试](docs/v0.7-requirements.md) | [个人测试操作说明](docs/v0.7.0.md) · 搜索反例、三种错误样本、场景转回归测试和批量重跑 |
 
 第一次体验可以从 **03-05「引用与借用」** 开始。先运行会触发 `E0382` 的示例，尝试借用字符串，再进入练习独立完成紧急任务识别。更多版本说明、原生回放和测试入口见[文档索引](docs/README.md)。
 
@@ -31,15 +29,15 @@
 程序未签名，Windows 可能提示未知发布者。请将下载的文件和对应的 `.sha256` 校验文件放在同一个目录，在该目录中用 PowerShell 7 核对。下面以安装包为例，校验便携版时将第一行的文件名换成 `RustLab-windows-x64.zip`。
 
 ```powershell
-$file = '.\RustLab-0.6.0-Setup-x64.exe'
+$file = '.\RustLab-0.7.0-Setup-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw '文件校验失败，请重新下载。' }
 '文件校验通过'
 ```
 
 1. 保存练习并退出 RustLab。双击安装程序，按中文向导选择目录并安装。无需管理员权限，安装程序不会下载 Rust 工具链。
-2. 默认安装在 `%LOCALAPPDATA%\Programs\RustLab`。从官方 v0.3.3 脚本安装版升级时，使用默认目录。从 v0.4.0 或 v0.5.0 安装版升级时，保留原安装目录。更换目录前请先卸载旧版。若遇到同名文件或快捷方式冲突，请先确认原文件用途。
-3. 可按需勾选桌面快捷方式，在完成页选择启动。以后从 Windows 设置的「应用 → 已安装的应用」卸载 RustLab。学习进度、源码、笔记、快照、复练草稿和自编场景保留在 `%LOCALAPPDATA%\RustLab` 或 `RUSTLAB_HOME` 指定的位置。请勿用旧版脚本卸载向导安装的程序。
+2. 默认安装在 `%LOCALAPPDATA%\Programs\RustLab`。从官方 v0.3.3 脚本安装版升级时，使用默认目录。从 v0.4.0、v0.5.0 或 v0.6.0 安装版升级时，保留原安装目录。更换目录前请先卸载旧版。若遇到同名文件或快捷方式冲突，请先确认原文件用途。
+3. 可按需勾选桌面快捷方式，在完成页选择启动。以后从 Windows 设置的「应用 → 已安装的应用」卸载 RustLab。学习进度、源码、笔记、快照、复练草稿、自编场景和个人测试保留在 `%LOCALAPPDATA%\RustLab` 或 `RUSTLAB_HOME` 指定的位置。请勿用旧版脚本卸载向导安装的程序。
 
 **便携使用**　解压后直接运行 `RustLab\RustLab.exe`，默认与安装版共用学习目录。ZIP 中的 `install.ps1` 仅供脚本部署，便携使用时无需执行。使用安装向导后请避免混用该脚本。
 
@@ -72,6 +70,10 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 | 保存代码和笔记、运行代码 | Ctrl + S、Ctrl + Enter |
 | 在 04-10、05-10 的练习中开关连续自测、运行当前场景 | F6、Ctrl + F6 |
 | 查看自测的上一步、下一步 | Alt + Page Up、Alt + Page Down |
+| 07-08 开关「写测试」、检验用例 | F6、Ctrl + F6 |
+| 04-10 保存当前场景为回归测试 | Alt + F8 |
+| 04-10、07-08 查看我的测试、运行本课全部测试 | Shift + F8、F8 |
+| 只测选中项，或在 07-08 设计页测试当前用例 | Ctrl + Shift + F6 |
 | 缩小、放大、恢复默认大小 | Ctrl + −、Ctrl + 加号、Ctrl + 0 |
 | 在实验室播放、暂停或分步查看 | 空格、← 或 → |
 
@@ -136,9 +138,17 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 
 **自测不计分。** 仅「提交验收」更新成绩。04-10 仍按原 8 个用例评分，05-10 沿用原课程测试。动效可在「环境与设置 → 外观与布局」关闭。
 
+### 个人测试
+
+**07-08 测试驱动的任务搜索**　在「练习」中按 F6，先用「阅读 Rust 书籍」搜索「阅读」，选择预期，按 Ctrl + F6 检验。再把关键词改成 `rust`，比较参考实现和样本 A。尝试用制表符和空输入发现样本 B、C 的问题。预期正确后可以保存用例，或在补全 `matches` 后点「测我的代码」。也可以切换到「手写一行」。
+
+**04-10 任务清单**　按 F6，选择已有场景或新建一组操作，按 Alt + F8 预览每一步的长度、顺序和完成状态，确认保存。之后修改或删除场景都不会更改已保存的测试。连续自测可以继续观察后续步骤，回归测试在本条断言失败时停止，后续步骤标为「未验证」。
+
+按 Shift + F8 打开「我的测试」，可以改名、调整顺序或确认删除。按 F8 在当前练习副本中运行本课保存的测试，结果会定位到第一条问题。修改源码后重新运行才能确认修复。重开列表、查看详情、回放或复制 Rust 代码都不会运行测试。独立保存的测试不会加入课程验收。自行把复制的代码粘贴到练习后，提交时会运行源码中包含的测试。
+
 ### 数据与离线学习
 
-默认目录为 `%LOCALAPPDATA%\RustLab`。其中 `rustlab.db` 保存进度、收藏、笔记和快照，`TaskFlow` 存储实际 Cargo 项目，`exports` 存储导出副本。`self-tests/04-10.json` 单独保存自编场景和选择信息。可通过环境变量 `RUSTLAB_HOME` 选择其他本地数据根目录。
+默认目录为 `%LOCALAPPDATA%\RustLab`。其中 `rustlab.db` 保存进度、收藏、笔记和快照，`TaskFlow` 存储实际 Cargo 项目，`exports` 存储导出副本。`self-tests/04-10.json` 单独保存自编场景和选择信息。`self-tests/07-08.json` 保存搜索测试及未完成的草稿，`regression-tests/04-10.json` 保存独立的回归测试。可通过环境变量 `RUSTLAB_HOME` 选择其他本地数据根目录。
 
 课程正文与示例随程序发布。联网时在设置里点击「预下载依赖」，完成后开启「离线构建」。该功能只限制 Cargo 获取依赖。自行增加的依赖需单独下载。毕业项目的容器练习还需准备 Docker 和镜像。
 
@@ -181,9 +191,9 @@ pwsh -File .\scripts\test-package.ps1
 
 推送到 `main` 或向 `main` 提交 Pull Request 时，[Windows CI](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml) 会在 Windows x64 环境里通过 mise 准备工具链，运行下方验证、打包，并测试当前用户安装、快捷方式和卸载。也可以在这个页面选择 **Run workflow** 手动执行。
 
-主分支推送和手动运行成功后，开发者可在运行记录的 **Artifacts** 中下载该次构建的文件，保留 14 天。正式版请从 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.6.0) 获取。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
+主分支推送和手动运行成功后，开发者可在运行记录的 **Artifacts** 中下载该次构建的文件，保留 14 天。正式版请从 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/latest) 获取。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
 
-`build-setup.ps1` 临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，也可以用 `-ToolDirectory` 指定含这两个文件的本地缓存。构建前会核对 SHA-256。本地执行 `test-package.ps1` 会核对 ZIP 结构、内容、版本和校验文件，同目录有安装包时也会检查其 SHA-256。指定 `-UpgradeFromZip` 和官方 v0.4.0 或 v0.5.0 ZIP 路径，可在临时档案中验证便携版升级。安装、从官方 v0.3.3、v0.4.0、v0.5.0 升级及卸载测试只在临时的 GitHub 托管 Windows 环境中执行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
+`build-setup.ps1` 临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，也可以用 `-ToolDirectory` 指定含这两个文件的本地缓存。构建前会核对 SHA-256。本地执行 `test-package.ps1` 会核对 ZIP 结构、内容、版本和校验文件，同目录有安装包时也会检查其 SHA-256。指定 `-UpgradeFromZip` 和官方 v0.3.3、v0.4.0、v0.5.0 或 v0.6.0 ZIP 路径，可用模拟档案验证便携版升级。安装、从这四个版本升级、卸载和重装的测试只在临时的 GitHub 托管 Windows 环境中执行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
 
 验证脚本会运行格式检查、严格 Clippy、工作区测试、真实运行器、格式化回退、20 节课程与 3 道复练的错解和正确实现、离线毕业项目测试。`-Courses` 检查全部示例、参考实现和验收用例。`-Analyzer` 额外验证本机 rust-analyzer 的悬停文档、参数提示及补全。第 03-05 课检查过程中的 E0382 属于预期结果。发布包生成在 `dist`。
 
@@ -191,7 +201,7 @@ pwsh -File .\scripts\test-package.ps1
 
 ```powershell
 mise exec -- cargo test --locked -p rustlab-app interaction_tests
-mise exec -- cargo run --release --locked -p rustlab-app --features ui-replay -- --replay
+mise exec -- cargo run --release --locked -p rustlab-app --features ui-replay --target-dir target/ui-replay -- --replay
 ```
 
 回放程序只向自己的 egui 窗口输入操作，数据隔离在 `target` 内。截图场景使用每秒 40 帧的固定时间步长，方便逐帧复查。正式版可以回放学习者的连续自测记录，自动操作窗口和逐帧截图仅用于开发测试。
@@ -214,10 +224,13 @@ mise exec -- cargo run --release --locked -p rustlab-app --features ui-replay --
 | `--practice` | 跳过一题、从复习中心恢复 03-08 草稿，纠错通过后返回原来的进度 | `target/practice-replay` |
 | `--sequence`、`--sequence-small` | 04-10 重复完成、删除顺序、回放和自编清单。窄窗版使用浅色、120% 缩放并关闭动效 | `target/sequence[-small]-replay` |
 | `--files`、`--files-small` | 05-10 追加和再次读取、文件前后对照、损坏保护及修复重跑 | `target/files[-small]-replay` |
+| `--case`、`--case-small` | 07-08 设计、手写、检验断言与修复重跑 | `target/case[-small]-replay` |
+| `--batch`、`--batch-small` | 07-08 三个错误样本、筛选和批量执行 | `target/batch[-small]-replay` |
+| `--regression`、`--regression-small` | 04-10 保存场景、断言定位、逐步查看和批量重跑 | `target/regression[-small]-replay` |
 | `--stop` | 运行隔离的本地练习，点击停止并检查提示 | `target/stop-replay` |
 | `--timings` | 关闭截图并使用真实时钟，重复三次学习路径 | `target/timings/frame-times.csv` |
 
-使用 PowerShell 7 运行 `pwsh -File .\scripts\replay.ps1` 可批量核对常规场景并汇总时间。真实语义回放需要本机 rust-analyzer，可按场景单独运行 `pwsh -File .\scripts\replay.ps1 -Scene strings` 或 `pwsh -File .\scripts\replay.ps1 -Scene semantic`。脚本会创建独立的测试项目和 PNG 序列，建议预留 2 GB 空间。`interval_ms` 是连续两次界面更新起点之间的时间，`update_ms` 是客户端构建这一帧界面所用的时间。两项均以毫秒为单位，显示器实际呈现时间还会受到驱动和桌面合成影响。
+使用 PowerShell 7 运行 `pwsh -File .\scripts\replay.ps1` 可批量核对常规场景并汇总时间。真实语义回放需要本机 rust-analyzer，可按场景单独运行 `pwsh -File .\scripts\replay.ps1 -Scene strings` 或 `pwsh -File .\scripts\replay.ps1 -Scene semantic`。脚本会创建独立的测试项目和 PNG 序列，首次编译和录制请预留足够的磁盘空间。`interval_ms` 是连续两次界面更新起点之间的时间，`update_ms` 是客户端构建这一帧界面所用的时间。两项均以毫秒为单位，显示器实际呈现时间还会受到驱动和桌面合成影响。
 
 客户端基于 eframe / egui。编辑、运行、课程、SQLite 存储、通用 UI 和可视化为独立 crate。运行器在工作线程使用标准库进程、通道与 Windows Job Object，Tokio 用于异步教学和毕业项目。课程采用 [Rust 官方教材](https://doc.rust-lang.org/book/) 的知识范围，参考 [Rust By Example](https://doc.rust-lang.org/rust-by-example/) 和 [Rustlings](https://rustlings.rust-lang.org/) 的实践形式。
 

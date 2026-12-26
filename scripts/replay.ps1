@@ -2,15 +2,16 @@
 [CmdletBinding()]
 param(
     [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','sequence','sequence-small','files','files-small','case','case-small','batch','batch-small','regression','regression-small','stop','normal','zoom','lab','narrow')]
-    [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','stop','normal','zoom','lab','narrow')
+    [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','sequence','sequence-small','files','files-small','case','case-small','batch','batch-small','regression','regression-small','stop','normal','zoom','lab','narrow')
 )
 
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 try {
-    mise exec -- cargo build --release --locked --features ui-replay -p rustlab-app --target-dir target
+    # A replay build must never replace the regular client used by package checks.
+    mise exec -- cargo build --release --locked --features ui-replay -p rustlab-app --target-dir target/ui-replay
     if ($LASTEXITCODE -ne 0) { throw '回放版本构建失败' }
-    $client = (Resolve-Path -LiteralPath 'target/release/rustlab-app.exe').Path
+    $client = (Resolve-Path -LiteralPath 'target/ui-replay/release/rustlab-app.exe').Path
     $counts = @{strings=231; semantic=191; autocomplete=208; editor=339; 'editor-small'=339; appearance=405; feedback=185; stop=61; normal=227; zoom=89; lab=155; narrow=227}
     foreach ($name in $Scene) {
         $folder = switch ($name) {

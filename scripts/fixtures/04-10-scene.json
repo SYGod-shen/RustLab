@@ -1,0 +1,10 @@
+{
+  "selected": "删除末项",
+  "custom": [
+    {
+      "name": "删除末项",
+      "initial": [["甲", false], ["乙", false], ["丙", false]],
+      "steps": [{"Delete": 2}, {"Finish": 0}]
+    }
+  ]
+}

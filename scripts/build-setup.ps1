@@ -19,7 +19,7 @@ function Get-CheckedFile($Url, $Path, $Hash) {
 $dist = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $app = Join-Path $dist 'RustLab/RustLab.exe'
 $version = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
-if ($version -ne '0.6.0') { throw "Expected the 0.6.0 Windows build, found $version" }
+if ($version -ne '0.7.0') { throw "Expected the 0.7.0 Windows build, found $version" }
 $appHash = (Get-FileHash -LiteralPath $app).Hash
 $work = [IO.Directory]::CreateTempSubdirectory('rustlab-inno-').FullName
 $compiler = Join-Path $work 'inno.exe'

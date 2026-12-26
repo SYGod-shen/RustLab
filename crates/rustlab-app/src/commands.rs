@@ -22,6 +22,7 @@ pub(super) enum Command {
     CaptureRegression,
     Regressions,
     CaseLab,
+    SavedCases,
     GuideSide,
     Compact,
     ResetLayout,
@@ -142,6 +143,13 @@ impl App {
                     },
                     "F6",
                     "个人测试 断言 assert",
+                );
+                add(
+                    Command::SavedCases,
+                    "工作台",
+                    "我的测试",
+                    "Shift + F8",
+                    "写测试 已保存 个人用例 列表",
                 );
                 if !busy {
                     add(
@@ -617,6 +625,7 @@ impl App {
             Command::Regressions => self.open_regressions(),
             Command::CaptureRegression => self.capture_regression(),
             Command::CaseLab => self.toggle_case_lab(),
+            Command::SavedCases => self.open_saved_cases(),
             Command::GuideSide => self.state.layout.guide_right = !self.state.layout.guide_right,
             Command::Compact => self.state.layout.compact_nav = !self.state.layout.compact_nav,
             Command::ResetLayout => self.reset_layout(ctx),

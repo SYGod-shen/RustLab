@@ -203,6 +203,16 @@ impl App {
         self.run.tab = TAB;
         self.run.expanded = true;
     }
+    pub(super) fn open_saved_cases(&mut self) {
+        if !self.has_case_lab() || self.run.lab.confirm.is_some() {
+            return;
+        }
+        self.open_case_lab();
+        let lab = &mut self.run.lab;
+        lab.view = View::Saved;
+        lab.library.scroll = true;
+        lab.message.clear();
+    }
     pub(super) fn toggle_case_lab(&mut self) {
         if !self.case_lab_visible() {
             self.open_case_lab();
@@ -227,6 +237,10 @@ impl App {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 self.run.lab.confirm = None;
             }
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F8)) {
+            self.open_saved_cases();
             return;
         }
         if self.run.job.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F8)) {

@@ -1,0 +1,14 @@
+{
+  "format": 2,
+  "next_id": 4,
+  "draft": {
+    "title": "写周报", "key": "周", "expected": null,
+    "line": "assert!(matches(\"写周报\", ", "name": "未完成的手写断言"
+  },
+  "editing": null,
+  "saved": [
+    {"id": 1, "name": "标题中间", "case": {"title": "阅读 Rust 书籍", "key": "rust", "expected": true}, "rule": 1},
+    {"id": 2, "name": "两端制表符", "case": {"title": "RustLab", "key": "\tRust\t", "expected": true}, "rule": 1},
+    {"id": 3, "name": "空标题", "case": {"title": "", "key": "", "expected": true}, "rule": 1}
+  ]
+}

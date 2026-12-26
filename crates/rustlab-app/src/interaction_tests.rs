@@ -6,6 +6,7 @@ use tests::{app, close};
 mod case_writing;
 mod file_sequence;
 mod regression;
+mod release;
 mod self_test;
 
 struct Session {
