@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','sequence','sequence-small','files','files-small','stop','normal','zoom','lab','narrow')]
+    [ValidateSet('timings','strings','semantic','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','sequence','sequence-small','files','files-small','case','case-small','stop','normal','zoom','lab','narrow')]
     [string[]]$Scene = @('timings','autocomplete','editor','editor-small','appearance','feedback','borrow','borrow-small','conflict','conflict-small','practice','stop','normal','zoom','lab','narrow')
 )
 
@@ -45,6 +45,8 @@ try {
                 10,20,24,30,38,54,72,105,126,144,181,196,200,206,213,228,265,283,318,358,429,460,480
             } elseif ($name -in 'files','files-small') {
                 10,20,24,30,38,54,72,97,113,140,165,204,224,266,288,330,359,379,403,433,456,479,500,519,541,575,620,645,690,730
+            } elseif ($name -in 'case','case-small') {
+                10,26,40,47,55,63,80,101,121,135,139,144,150,157,164,174,198,211,221,239,250,290,332,349,401,425,444,456,465,483,512,535,555,570,590,602,610,636,700
             } elseif ($name -eq 'practice') {
                 9,28,66,87,113,166,208
             } elseif ($name -in 'conflict','conflict-small') {

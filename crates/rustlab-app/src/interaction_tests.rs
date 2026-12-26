@@ -3,6 +3,7 @@
 use super::*;
 use egui::containers::panel::PanelState;
 use tests::{app, close};
+mod case_writing;
 mod file_sequence;
 mod self_test;
 

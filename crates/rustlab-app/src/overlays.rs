@@ -120,7 +120,7 @@ impl App {
                             picked = self.command_menu(ui, closing);
                         }
                         Dialog::Shortcuts => {
-                            dismiss |= shortcuts(ui, self.has_sequence());
+                            dismiss |= shortcuts(ui, self.has_sequence(), self.has_case_lab());
                         }
                         Dialog::Sequence => dismiss |= self.scene_editor(ui, closing),
                         Dialog::Reset | Dialog::Restore(_) => {
@@ -443,7 +443,11 @@ fn status_mark(ui: &Ui, center: Pos2, kind: NoticeKind, amount: f32, color: Colo
     }
 }
 
-fn shortcuts(ui: &mut Ui, sequence: bool) -> bool {
+fn shortcuts(ui: &mut Ui, sequence: bool, case_lab: bool) -> bool {
+    const PERSONAL: &[(&str, &str)] = &[
+        ("写测试开关 / 检验用例", "F6 / Ctrl + F6"),
+        ("测我的代码", "Ctrl + Shift + F6"),
+    ];
     const SEQUENCE: &[(&str, &str)] = &[
         ("连续自测开关 / 运行", "F6 / Ctrl + F6"),
         ("自测上一步 / 下一步", "Alt + Page Up / Down"),
@@ -498,7 +502,13 @@ fn shortcuts(ui: &mut Ui, sequence: bool) -> bool {
         if compact {
             ui.spacing_mut().interact_size.y = 25.;
         }
-        let extras = if sequence && !editor { SEQUENCE } else { &[] };
+        let extras = if sequence && !editor {
+            SEQUENCE
+        } else if case_lab && !editor {
+            PERSONAL
+        } else {
+            &[]
+        };
         let rows = if editor { EDITOR } else { GENERAL };
         for &(label, shortcut) in rows.iter().chain(extras) {
             ui.horizontal(|ui| {
@@ -510,7 +520,7 @@ fn shortcuts(ui: &mut Ui, sequence: bool) -> bool {
         }
     };
     motion::reveal(ui, "shortcuts-page", editor, |ui| {
-        if ui.ctx().screen_rect().height() < if sequence { 580. } else { 440. } {
+        if ui.ctx().screen_rect().height() < if sequence || case_lab { 580. } else { 440. } {
             ScrollArea::vertical()
                 .max_height((ui.ctx().screen_rect().height() - 132.).max(125.))
                 .show(ui, draw);

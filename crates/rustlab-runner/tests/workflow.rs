@@ -42,7 +42,9 @@ fn execute(path: &Path, action: Action, cancel_when_started: bool) -> (bool, Vec
                         job.cancel()
                     }
                 }
-                Event::Finished { success, cancelled } => {
+                Event::Finished {
+                    success, cancelled, ..
+                } => {
                     assert_eq!(cancelled, cancel_when_started, "{output}");
                     return (success, events, output);
                 }

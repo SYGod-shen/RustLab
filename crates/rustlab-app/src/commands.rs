@@ -19,6 +19,7 @@ pub(super) enum Command {
     Guide,
     Terminal,
     Sequence,
+    CaseLab,
     GuideSide,
     Compact,
     ResetLayout,
@@ -128,6 +129,35 @@ impl App {
                 "Ctrl + J",
                 "terminal console",
             );
+            if self.has_case_lab() {
+                add(
+                    Command::CaseLab,
+                    "工作台",
+                    if self.case_lab_visible() {
+                        "收起写测试"
+                    } else {
+                        "打开写测试"
+                    },
+                    "F6",
+                    "个人测试 断言 assert",
+                );
+                if !busy {
+                    add(
+                        Command::Run(Action::CheckCase),
+                        "工作台",
+                        "检验用例",
+                        "Ctrl + F6",
+                        "写测试 参考实现",
+                    );
+                    add(
+                        Command::Run(Action::TryCase),
+                        "工作台",
+                        "测我的代码",
+                        "Ctrl + Shift + F6",
+                        "写测试 个人用例",
+                    );
+                }
+            }
             if self.has_sequence() {
                 add(
                     Command::Sequence,
@@ -539,6 +569,7 @@ impl App {
             Command::Guide => self.toggle_guide(ctx),
             Command::Terminal => self.toggle_terminal(),
             Command::Sequence => self.toggle_sequence(),
+            Command::CaseLab => self.toggle_case_lab(),
             Command::GuideSide => self.state.layout.guide_right = !self.state.layout.guide_right,
             Command::Compact => self.state.layout.compact_nav = !self.state.layout.compact_nav,
             Command::ResetLayout => self.reset_layout(ctx),

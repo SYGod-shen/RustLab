@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod appearance;
+mod case_lab;
 mod catalogue;
 mod commands;
 mod comparison;
@@ -89,6 +90,7 @@ struct Console {
     details: diagnostics::Details,
     cases: Vec<Verdict>,
     sequence: sequence::Panel,
+    lab: case_lab::Panel,
     reset_scroll: bool,
     checked_sources: Files,
     result: Option<bool>,
@@ -112,6 +114,8 @@ impl Console {
             Some((Action::Run, _)) => "正在编译运行…",
             Some((Action::Test, _)) => "正在验收练习…",
             Some((Action::Sequence, _)) => "正在连续自测…",
+            Some((Action::CheckCase, _)) => "正在检验用例…",
+            Some((Action::TryCase, _)) => "正在测试我的代码…",
             Some((Action::Format, _)) => "正在格式化…",
             Some((Action::Check | Action::Clippy, _)) => "正在检查代码…",
             None => "",
@@ -171,7 +175,11 @@ struct App {
 fn root_dir() -> Result<PathBuf> {
     // The standalone preview cannot accidentally open the installed profile,
     // even if launched directly or from a terminal with RUSTLAB_HOME set.
-    if cfg!(any(feature = "preview-0410", feature = "preview-0510")) {
+    if cfg!(any(
+        feature = "preview-0410",
+        feature = "preview-0510",
+        feature = "preview-0708"
+    )) {
         return Ok(std::env::current_exe()?
             .parent()
             .context("找不到试用版目录")?
@@ -193,7 +201,9 @@ fn main() -> eframe::Result<()> {
         viewport: ViewportBuilder::default()
             .with_inner_size([1320., 840.])
             .with_min_inner_size([940., 620.])
-            .with_title(if cfg!(feature = "preview-0510") {
+            .with_title(if cfg!(feature = "preview-0708") {
+                "RustLab  ·  07-08 写测试  ·  独立试用版"
+            } else if cfg!(feature = "preview-0510") {
                 "RustLab  ·  05-10 文件读写  ·  独立试用版"
             } else if cfg!(feature = "preview-0410") {
                 "RustLab  ·  04-10 连续自测  ·  独立试用版"
@@ -214,12 +224,18 @@ fn main() -> eframe::Result<()> {
             rustlab_editor::prepare_highlighting(&cc.egui_ctx);
             setup(&cc.egui_ctx);
             let app = App::new(root_dir()?)?;
-            #[cfg(any(feature = "preview-0410", feature = "preview-0510"))]
+            #[cfg(any(
+                feature = "preview-0410",
+                feature = "preview-0510",
+                feature = "preview-0708"
+            ))]
             let app = {
                 let mut preview = app;
-                #[cfg(feature = "preview-0510")]
+                #[cfg(feature = "preview-0708")]
+                preview.open_case_trial()?;
+                #[cfg(all(feature = "preview-0510", not(feature = "preview-0708")))]
                 preview.open_file_trial()?;
-                #[cfg(not(feature = "preview-0510"))]
+                #[cfg(not(any(feature = "preview-0510", feature = "preview-0708")))]
                 preview.open_sequence_trial()?;
                 preview
             };
@@ -296,6 +312,10 @@ impl App {
         if app.screenshot.is_some() {
             match std::env::var("RUSTLAB_SCREEN").as_deref() {
                 Ok("learn") => app.load_lesson(24, Mode::Sample)?,
+                Ok("case") => {
+                    app.load_lesson(case_lab::LESSON, Mode::Task)?;
+                    app.open_case_lab();
+                }
                 Ok("sequence") => {
                     app.load_lesson(sequence::LESSON, Mode::Task)?;
                     app.open_sequence();
@@ -507,6 +527,9 @@ impl App {
         if self.has_sequence() {
             self.run.sequence.load_lesson(&self.db.root, &self.work.key);
         }
+        if self.has_case_lab() {
+            self.run.lab.load(&self.db.root);
+        }
         if mode == Mode::Practice {
             self.current_progress().visited = true;
         } else if mode != Mode::Free {
@@ -550,6 +573,9 @@ impl App {
     }
     fn persist(&mut self) -> Result<()> {
         self.flush()?;
+        if self.has_case_lab() {
+            self.run.lab.flush(&self.db.root)?;
+        }
         if self.mode != Mode::Free && !self.work.file.is_empty() {
             let name = self.work.file.clone();
             let (line, col) = self.work.editor.location();
@@ -656,6 +682,9 @@ impl App {
             Action::Probe => self.db.root.clone(),
             Action::Fetch => self.prepare_cache()?,
             Action::Sequence => self.prepare_sequence()?,
+            Action::CheckCase | Action::TryCase => {
+                self.prepare_case(action == Action::CheckCase)?
+            }
             Action::Test => {
                 ensure!(self.mode.submittable(), "请先进入练习");
                 self.reload()?;
@@ -691,12 +720,18 @@ impl App {
             self.run.details = diagnostics::Details::First;
             self.run.cases.clear();
             self.run.reset_scroll = true;
-            self.run.checked_sources.clone_from(&self.work.files);
+            if action == Action::CheckCase {
+                self.run.checked_sources.clear();
+            } else {
+                self.run.checked_sources.clone_from(&self.work.files);
+            }
             self.run.result = None;
             self.run.last_action = Some(action);
             self.run.cancelled = false;
             self.run.tab = if action == Action::Sequence {
                 sequence::TAB
+            } else if matches!(action, Action::CheckCase | Action::TryCase) {
+                case_lab::TAB
             } else {
                 0
             };
@@ -800,9 +835,15 @@ impl App {
                         message,
                     });
                 }
-                RunEvent::Finished { success, cancelled } => {
+                RunEvent::Finished {
+                    success,
+                    cancelled,
+                    failure,
+                } => {
                     // A stop can be requested between process exit and this frame.
-                    let cancelled = cancelled || (a == Action::Sequence && self.run.stopping);
+                    let cancelled = cancelled
+                        || (matches!(a, Action::Sequence | Action::CheckCase | Action::TryCase)
+                            && self.run.stopping);
                     self.run.job = None;
                     self.run.stopping = false;
                     if cancelled {
@@ -823,6 +864,10 @@ impl App {
                     }
                     self.run.cancelled = cancelled;
                     self.run.result = (!cancelled).then_some(success);
+                    if matches!(a, Action::CheckCase | Action::TryCase) {
+                        self.finish_case(ctx, a, success, cancelled, failure);
+                        continue;
+                    }
                     if a == Action::Sequence {
                         self.finish_sequence(ctx, success, cancelled);
                         continue;
@@ -888,7 +933,7 @@ impl eframe::App for App {
             }
             self.tick = Instant::now();
         }
-        if (self.work.dirty || self.note_dirty)
+        if (self.work.dirty || self.note_dirty || self.run.lab.dirty())
             && self.save_at.elapsed() > Duration::from_millis(650)
             || self
                 .layout_changed

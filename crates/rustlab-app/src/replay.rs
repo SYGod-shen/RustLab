@@ -25,6 +25,8 @@ enum Scenario {
     SequenceSmall,
     Files,
     FilesSmall,
+    Cases,
+    CasesSmall,
     Stop,
     Timings,
 }
@@ -52,6 +54,8 @@ impl Scenario {
                 "--sequence-small" => return Self::SequenceSmall,
                 "--files" => return Self::Files,
                 "--files-small" => return Self::FilesSmall,
+                "--case" => return Self::Cases,
+                "--case-small" => return Self::CasesSmall,
                 "--stop" => return Self::Stop,
                 "--timings" => return Self::Timings,
                 _ => {}
@@ -81,6 +85,8 @@ impl Scenario {
             Self::SequenceSmall => ("sequence-small-replay", 480),
             Self::Files => ("files-replay", 730),
             Self::FilesSmall => ("files-small-replay", 730),
+            Self::Cases => ("case-replay", 700),
+            Self::CasesSmall => ("case-small-replay", 700),
             Self::Stop => ("stop-replay", 60),
             Self::Timings => ("timings", 680),
         }
@@ -99,6 +105,7 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
             | Scenario::Practice
             | Scenario::SequenceSmall
             | Scenario::FilesSmall
+            | Scenario::CasesSmall
     );
     if narrow {
         options.viewport = options.viewport.with_inner_size([940., 620.]);
@@ -137,12 +144,16 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
                     | Scenario::SequenceSmall
                     | Scenario::Files
                     | Scenario::FilesSmall
+                    | Scenario::Cases
+                    | Scenario::CasesSmall
             ) {
                 app.state.offline = true;
                 app.state.light = narrow;
                 app.state.reduce_motion = narrow;
                 set_motion_enabled(ctx, !narrow);
-                if matches!(scenario, Scenario::Files | Scenario::FilesSmall) {
+                if matches!(scenario, Scenario::Cases | Scenario::CasesSmall) {
+                    app.open_case_trial()?;
+                } else if matches!(scenario, Scenario::Files | Scenario::FilesSmall) {
                     app.open_file_trial()?;
                     fs::write(app.work.dir.join("taskflow.json"), "项目内的模拟数据")?;
                 } else {
@@ -310,6 +321,30 @@ impl eframe::App for Replay {
                 });
             }
         };
+        if matches!(self.scenario, Scenario::Cases | Scenario::CasesSmall) {
+            match self.step {
+                335 => key(Modifiers::CTRL, Key::A),
+                339 => raw.events.push(Event::Text(
+                    r#"assert!(matches("阅读 Rust 书籍", "rust"));"#.into(),
+                )),
+                538 => {
+                    let (line, text) = self.app.work.files[MAIN]
+                        .lines()
+                        .enumerate()
+                        .find(|(_, line)| line.contains(".starts_with("))
+                        .expect("trial function");
+                    self.app
+                        .work
+                        .editor
+                        .jump(line + 1, text.find("starts_with").unwrap() + 1);
+                }
+                542..=552 => key(Modifiers::SHIFT, Key::ArrowRight),
+                557 => raw.events.push(Event::Text("contains".into())),
+                576 => key(Modifiers::NONE, Key::F6),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
         if matches!(self.scenario, Scenario::Files | Scenario::FilesSmall) {
             match self.step {
                 542 => key(Modifiers::CTRL, Key::A),
@@ -606,6 +641,20 @@ impl eframe::App for Replay {
             }
         });
         self.app.update(ctx, frame);
+        let cases = matches!(self.scenario, Scenario::Cases | Scenario::CasesSmall);
+        if cases {
+            self.find_target(ctx);
+            if matches!(self.step, 41 | 136 | 251 | 360 | 457 | 603) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(180),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            self.app.check_case_frame(self.step);
+        }
         let files = matches!(self.scenario, Scenario::Files | Scenario::FilesSmall);
         if files {
             self.find_target(ctx);
@@ -1036,78 +1085,121 @@ impl eframe::App for Replay {
             println!("frame {}  {:?}", self.step, self.app.page);
             self.logged = Some(self.app.page);
         }
-        let capture =
-            if (sequence || files) && std::env::var_os("RUSTLAB_REPLAY_ALL_FRAMES").is_some() {
-                true
-            } else if files {
-                matches!(
+        let capture = if (sequence || files || cases)
+            && std::env::var_os("RUSTLAB_REPLAY_ALL_FRAMES").is_some()
+        {
+            true
+        } else if cases {
+            matches!(
+                self.step,
+                10 | 26
+                    | 40
+                    | 47
+                    | 55
+                    | 63
+                    | 80
+                    | 101
+                    | 121
+                    | 135
+                    | 139
+                    | 144
+                    | 150
+                    | 157
+                    | 164
+                    | 174
+                    | 198
+                    | 211
+                    | 221
+                    | 239
+                    | 250
+                    | 290
+                    | 332
+                    | 349
+                    | 401
+                    | 425
+                    | 444
+                    | 456
+                    | 465
+                    | 483
+                    | 512
+                    | 535
+                    | 555
+                    | 570
+                    | 590
+                    | 602
+                    | 610
+                    | 636
+                    | 700
+            )
+        } else if files {
+            matches!(
+                self.step,
+                10 | 20
+                    | 24
+                    | 30
+                    | 38
+                    | 54
+                    | 72
+                    | 97
+                    | 113
+                    | 140
+                    | 165
+                    | 204
+                    | 224
+                    | 266
+                    | 288
+                    | 330
+                    | 359
+                    | 379
+                    | 403
+                    | 433
+                    | 456
+                    | 479
+                    | 500
+                    | 519
+                    | 541
+                    | 575
+                    | 620
+                    | 645
+                    | 690
+                    | 730
+            )
+        } else if sequence {
+            matches!(
+                self.step,
+                10 | 20
+                    | 24
+                    | 30
+                    | 38
+                    | 54
+                    | 72
+                    | 105
+                    | 126
+                    | 144
+                    | 181
+                    | 196
+                    | 200
+                    | 206
+                    | 213
+                    | 228
+                    | 265
+                    | 283
+                    | 318
+                    | 358
+                    | 429
+                    | 460
+                    | 480
+            )
+        } else if practice {
+            matches!(self.step, 9 | 28 | 66 | 87 | 113 | 166 | 208)
+        } else {
+            (!borrowing && !conflict)
+                || (conflict && matches!(self.step, 35 | 48 | 61 | 82 | 98 | 113 | 155))
+                || matches!(
                     self.step,
-                    10 | 20
-                        | 24
-                        | 30
-                        | 38
-                        | 54
-                        | 72
-                        | 97
-                        | 113
-                        | 140
-                        | 165
-                        | 204
-                        | 224
-                        | 266
-                        | 288
-                        | 330
-                        | 359
-                        | 379
-                        | 403
-                        | 433
-                        | 456
-                        | 479
-                        | 500
-                        | 519
-                        | 541
-                        | 575
-                        | 620
-                        | 645
-                        | 690
-                        | 730
+                    3 | 21 | 37 | 50 | 68 | 96 | 124 | 172 | 216 | 236 | 288
                 )
-            } else if sequence {
-                matches!(
-                    self.step,
-                    10 | 20
-                        | 24
-                        | 30
-                        | 38
-                        | 54
-                        | 72
-                        | 105
-                        | 126
-                        | 144
-                        | 181
-                        | 196
-                        | 200
-                        | 206
-                        | 213
-                        | 228
-                        | 265
-                        | 283
-                        | 318
-                        | 358
-                        | 429
-                        | 460
-                        | 480
-                )
-            } else if practice {
-                matches!(self.step, 9 | 28 | 66 | 87 | 113 | 166 | 208)
-            } else {
-                (!borrowing && !conflict)
-                    || (conflict && matches!(self.step, 35 | 48 | 61 | 82 | 98 | 113 | 155))
-                    || matches!(
-                        self.step,
-                        3 | 21 | 37 | 50 | 68 | 96 | 124 | 172 | 216 | 236 | 288
-                    )
-            };
+        };
         if self.step <= self.last && capture {
             ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::new(self.step)));
         }
@@ -1124,6 +1216,56 @@ impl eframe::App for Replay {
 fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
     let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
         &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if matches!(scenario, Scenario::Cases | Scenario::CasesSmall) {
+        &[
+            (12, "应该找到"),
+            (33, "检验用例"),
+            (
+                if scenario == Scenario::CasesSmall {
+                    90
+                } else {
+                    900
+                },
+                "改用例",
+            ),
+            (107, "rust"),
+            (128, "检验用例"),
+            (184, "看原因"),
+            (
+                209,
+                if scenario == Scenario::CasesSmall {
+                    "改用例"
+                } else {
+                    "收起原因"
+                },
+            ),
+            (228, "应该找不到"),
+            (243, "检验用例"),
+            (
+                if scenario == Scenario::CasesSmall {
+                    303
+                } else {
+                    920
+                },
+                "改用例",
+            ),
+            (320, "手写一行"),
+            (352, "检验用例"),
+            (405, "保存用例"),
+            (428, "确认保存"),
+            (449, "测我的代码"),
+            (498, "原始输出"),
+            (518, "回到代码"),
+            (595, "测我的代码"),
+            (
+                if scenario == Scenario::Cases {
+                    650
+                } else {
+                    940
+                },
+                "回放",
+            ),
+        ]
     } else if matches!(scenario, Scenario::Files | Scenario::FilesSmall) {
         &[
             (12, "运行这组操作"),
@@ -1224,9 +1366,12 @@ fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
 impl Replay {
     fn click_target(&self, raw: &mut RawInput) {
         if let Some((label, offset)) = target(self.scenario, self.step) {
-            let pos = self
-                .target
-                .unwrap_or_else(|| panic!("missing {label} on {:?}", self.app.page));
+            let pos = self.target.unwrap_or_else(|| {
+                panic!(
+                    "missing {label} on {:?} at frame {}",
+                    self.app.page, self.step
+                )
+            });
             raw.events.push(Event::PointerMoved(pos));
             if offset == 4 || offset == 6 {
                 raw.events.push(Event::PointerButton {

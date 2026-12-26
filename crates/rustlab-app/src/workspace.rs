@@ -95,6 +95,9 @@ impl App {
         if self.sequence_visible() && Self::compact_sequence(ctx) {
             self.back_to_code();
             self.wide = false;
+        } else if self.case_lab_visible() && Self::compact_sequence(ctx) {
+            self.toggle_case_lab();
+            self.wide = false;
         } else {
             self.wide = !self.wide;
         }
@@ -103,6 +106,8 @@ impl App {
     pub(super) fn toggle_terminal(&mut self) {
         if self.run.tab == sequence::TAB {
             self.toggle_sequence();
+        } else if self.run.tab == case_lab::TAB {
+            self.toggle_case_lab();
         } else {
             self.run.expanded = !self.run.expanded;
         }
@@ -116,6 +121,7 @@ impl App {
             && !ctx.memory(|m| m.any_popup_open() || m.top_modal_layer().is_some());
         if shortcuts {
             self.sequence_keys(ctx);
+            self.case_keys(ctx);
         }
         let busy = self.run.job.is_some();
         if shortcuts
@@ -157,7 +163,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 7.;
                     let compact = ui.available_width() < 810.;
-                    if self.has_sequence() && compact {
+                    if (self.has_sequence() || self.has_case_lab()) && compact {
                         ui.spacing_mut().button_padding.x = 6.;
                         ui.spacing_mut().item_spacing.x = 4.;
                     }
@@ -216,6 +222,9 @@ impl App {
                             if self.mode.submittable() && primary(ui, "提交验收") {
                                 self.launch(Action::Test);
                             }
+                            if self.has_case_lab() && tab_hint(ui,"写测试", self.case_lab_visible(), "展开或收起    F6\n检验用例    Ctrl + F6\n测我的代码    Ctrl + Shift + F6") {
+                                self.toggle_case_lab();
+                            }
                             if self.has_sequence() && tab_hint(ui, "连续自测", self.sequence_visible(), "展开或收起    F6\n运行当前场景    Ctrl + F6\n切换步骤    Alt + Page Up / Page Down") {
                                 self.toggle_sequence();
                             }
@@ -265,7 +274,7 @@ impl App {
                                 }
                             });
                         }
-                        let guide_hidden = self.wide || (self.sequence_visible() && Self::compact_sequence(ctx));
+                        let guide_hidden = self.wide || ((self.sequence_visible() || self.case_lab_visible()) && Self::compact_sequence(ctx));
                         if !free
                             && tab_hint(
                                 ui,
@@ -279,7 +288,7 @@ impl App {
                     });
                 });
             });
-        if self.sequence_panel(ctx) {
+        if self.sequence_panel(ctx) || self.case_panel(ctx) {
             // At 940 × 620 and 120%, the space above the comparison is only
             // a few lines high. Give it to the code without changing preferences.
             if !Self::compact_sequence(ctx) {
@@ -799,6 +808,8 @@ impl App {
                     "复练草稿单独保存，不会覆盖原题或增加已通过课程数。"
                 } else if self.has_sequence() {
                     "按 F6 逐步自测，按 Ctrl + F6 重跑。自测不计分，只有提交验收才会更新成绩。"
+                } else if self.has_case_lab() {
+                    "按 F6 写一条测试。先检验用例能否识别错误，再测自己的代码。只有提交验收才会更新成绩。"
                 } else {
                     "补全练习代码后提交验收，全部测试通过才能完成本节。"
                 },
@@ -848,13 +859,25 @@ impl App {
             } else {
                 565.
             };
-            let compact = ui.available_width() < tabs + if self.has_sequence() { 74. } else { 0. };
+            let compact = ui.available_width()
+                < tabs
+                    + if self.has_sequence() || self.has_case_lab() {
+                        74.
+                    } else {
+                        0.
+                    };
             ui.spacing_mut().item_spacing.x = 4.;
             if compact {
                 ui.spacing_mut().button_padding.x = 6.;
             }
             let input = if compact { "输入" } else { "输入与参数" };
-            for (i, name) in ["控制台", "诊断", input, "验收", "自测"].iter().enumerate() {
+            for (i, name) in ["控制台", "诊断", input, "验收", "自测", "写测试"]
+                .iter()
+                .enumerate()
+            {
+                if i as u8 == case_lab::TAB && !self.has_case_lab() {
+                    continue;
+                }
                 if i as u8 == sequence::TAB && !self.has_sequence() {
                     continue;
                 }
@@ -869,6 +892,8 @@ impl App {
                 if tab(ui, &label, self.run.expanded && self.run.tab == i as u8) {
                     if i as u8 == sequence::TAB {
                         self.open_sequence();
+                    } else if i as u8 == case_lab::TAB {
+                        self.open_case_lab();
                     }
                     self.run.tab = i as u8;
                     self.run.expanded = true;
@@ -877,6 +902,12 @@ impl App {
             if !compact {
                 if self.run.cancelled {
                     pill(ui, "已停止", colors.muted);
+                } else if matches!(
+                    self.run.last_action,
+                    Some(Action::CheckCase | Action::TryCase)
+                ) && self.run.result.is_some()
+                {
+                    pill(ui, "个人测试结束", colors.muted);
                 } else if self.run.last_action == Some(Action::Sequence)
                     && self.run.result.is_some()
                 {
@@ -929,7 +960,7 @@ impl App {
                 }
             });
         });
-        if openness <= 0. || self.run.tab == sequence::TAB {
+        if openness <= 0. || matches!(self.run.tab, sequence::TAB | case_lab::TAB) {
             return;
         }
         ui.multiply_opacity(smooth(openness / 0.8));

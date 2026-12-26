@@ -11,7 +11,7 @@ pub(super) use execution::Pending;
 pub(super) use protocol::{Observation, Returned, Scenario, Snapshot};
 
 /// Never follow a substituted link when collecting either lesson's results.
-pub(super) fn read_records(path: &std::path::Path, max: usize) -> Vec<u8> {
+pub(crate) fn read_records(path: &std::path::Path, max: usize) -> Vec<u8> {
     match protocol::read_regular(path, max) {
         Ok(Snapshot::Bytes(bytes)) => bytes,
         _ => Vec::new(),

@@ -9,19 +9,25 @@ fn main() {
             .set("FileDescription", "RustLab")
             .set("OriginalFilename", "RustLab.exe")
             .set_icon("RustLab.ico");
-        if cfg!(any(feature = "preview-0410", feature = "preview-0510")) {
+        if cfg!(any(
+            feature = "preview-0410",
+            feature = "preview-0510",
+            feature = "preview-0708"
+        )) {
             use winresource::VersionInfo;
-            let (lesson, revision) = if cfg!(feature = "preview-0510") {
-                ("05-10", 2)
+            let (lesson, minor, revision) = if cfg!(feature = "preview-0708") {
+                ("07-08", 7_u64, 1)
+            } else if cfg!(feature = "preview-0510") {
+                ("05-10", 6, 2)
             } else {
-                ("04-10", 1)
+                ("04-10", 6, 1)
             };
-            let version = (6_u64 << 32) | revision;
+            let version = (minor << 32) | revision;
             resource
                 .set("FileDescription", &format!("RustLab {lesson} Preview"))
                 .set("OriginalFilename", &format!("RustLab-{lesson}.exe"))
-                .set("FileVersion", &format!("0.6.0.{revision}"))
-                .set("ProductVersion", &format!("0.6.0-preview.{revision}"))
+                .set("FileVersion", &format!("0.{minor}.0.{revision}"))
+                .set("ProductVersion", &format!("0.{minor}.0-preview.{revision}"))
                 .set_version_info(VersionInfo::FILEVERSION, version)
                 .set_version_info(VersionInfo::PRODUCTVERSION, version);
         }

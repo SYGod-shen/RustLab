@@ -127,8 +127,10 @@ impl App {
                 Details::Closed => false,
             };
             let source = self.run.checked_sources.get(file);
-            let harness = matches!(self.run.last_action, Some(Action::Test | Action::Sequence))
-                && file == MAIN
+            let harness = matches!(
+                self.run.last_action,
+                Some(Action::Test | Action::Sequence | Action::TryCase)
+            ) && file == MAIN
                 && source.is_some_and(|s| *line > s.lines().count());
             let trace = self.run.traces.get(&index).filter(|_| !stale && !harness);
             ui.push_id(index, |ui| {
@@ -145,7 +147,9 @@ impl App {
                     } else if harness {
                         caption(
                             ui,
-                            if self.run.last_action == Some(Action::Sequence) {
+                            if self.run.last_action == Some(Action::TryCase) {
+                                "个人测试调用中，请核对 matches 的函数名和签名"
+                            } else if self.run.last_action == Some(Action::Sequence) {
                                 "自测调用中，请核对 apply 的函数名和签名"
                             } else {
                                 "验收用例中，请核对函数名和签名"

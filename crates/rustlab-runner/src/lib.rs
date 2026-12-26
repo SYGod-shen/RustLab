@@ -23,6 +23,10 @@ pub enum Action {
     Test,
     /// Execute only the observation harness. It never invokes the graded tests.
     Sequence,
+    /// Compare one 07-08 assertion on the two bundled implementations.
+    CheckCase,
+    /// Run only that assertion against the learner's working copy.
+    TryCase,
     Format,
     Clippy,
 }
@@ -56,6 +60,8 @@ pub enum Event {
     Finished {
         success: bool,
         cancelled: bool,
+        /// An I/O or execution limit failure is distinct from a test exiting red.
+        failure: Option<io::ErrorKind>,
     },
 }
 
@@ -105,6 +111,7 @@ pub fn start_with_mode(request: Request, offline: bool) -> Job {
         let _ = worker.tx.send(Event::Finished {
             success: matches!(result, Ok(true)) && !cancelled,
             cancelled,
+            failure: result.err().map(|e| e.kind()),
         });
     });
     Job { cancel, events }
@@ -141,6 +148,17 @@ impl Worker {
             Action::Check => ("check", &["--message-format=json"][..]),
             Action::Run => ("run", &["--message-format=json", "--"][..]),
             Action::Test => ("test", &["--message-format=json"][..]),
+            Action::CheckCase | Action::TryCase => (
+                "test",
+                &[
+                    "--bins",
+                    "--message-format=json",
+                    "--",
+                    "--exact",
+                    "rustlab_personal::check",
+                    "--nocapture",
+                ][..],
+            ),
             Action::Sequence => (
                 "test",
                 &[

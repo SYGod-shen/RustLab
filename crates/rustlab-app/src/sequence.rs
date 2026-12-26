@@ -17,6 +17,9 @@ mod tests;
 mod timeline;
 mod wire;
 
+// Personal tests and continuous self-tests use the same bounded regular-file reader.
+pub(crate) use files::read_records;
+
 pub(super) const TAB: u8 = 4;
 pub(super) const LESSON: usize = 39;
 pub(super) const FILE_LESSON: usize = 49;
