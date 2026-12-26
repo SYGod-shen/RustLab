@@ -16,7 +16,7 @@ fn main() {
         )) {
             use winresource::VersionInfo;
             let (lesson, minor, revision) = if cfg!(feature = "preview-0708") {
-                ("07-08", 7_u64, 1)
+                ("07-08", 7_u64, 2)
             } else if cfg!(feature = "preview-0510") {
                 ("05-10", 6, 2)
             } else {

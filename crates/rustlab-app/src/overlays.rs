@@ -447,6 +447,8 @@ fn shortcuts(ui: &mut Ui, sequence: bool, case_lab: bool) -> bool {
     const PERSONAL: &[(&str, &str)] = &[
         ("写测试开关 / 检验用例", "F6 / Ctrl + F6"),
         ("测我的代码", "Ctrl + Shift + F6"),
+        ("运行全部已保存的个人测试", "F8"),
+        ("我的测试 · 上一条 / 下一条", "Alt + Page Up / Down"),
     ];
     const SEQUENCE: &[(&str, &str)] = &[
         ("连续自测开关 / 运行", "F6 / Ctrl + F6"),

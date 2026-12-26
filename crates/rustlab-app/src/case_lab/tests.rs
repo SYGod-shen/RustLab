@@ -1,6 +1,9 @@
 use super::*;
 use crate::tests::{app, close, perform};
 
+#[path = "suite_tests.rs"]
+mod suite;
+
 fn trial(name: &str) -> Result<App> {
     let mut a = app(name)?;
     a.state.offline = true;
@@ -80,15 +83,17 @@ fn interrupted_runs_do_not_explain_a_byte_as_an_assertion() -> Result<()> {
         (true, false, None, Outcome::NoRecord),
     ] {
         let p = Pending::prepare(&a.db.root, a.lesson(), &a.work.files, case.clone(), true)?;
-        let dir = p.dir.path().to_owned();
+        let dir = p.dir().to_owned();
         if !success {
-            fs::write(dir.join("case.out"), b"10")?;
+            fs::write(dir.join("case-001.out"), b"1011")?;
         }
         let r = p.finish(
-            success,
-            stopped,
-            false,
-            failure,
+            execution::End {
+                success,
+                stopped,
+                compile_error: false,
+                failure,
+            },
             &a.work.files,
             "test result: ok",
         );
@@ -111,7 +116,7 @@ fn counterexample_then_fix_with_exactly_one_real_target_and_no_credit() -> Resul
         checked(&a),
         Outcome::Compared {
             reference: true,
-            sample: true
+            samples: [true; 3]
         }
     );
     assert!(a.run.log.contains("test rustlab_personal::check ... ok"));
@@ -123,7 +128,7 @@ fn counterexample_then_fix_with_exactly_one_real_target_and_no_credit() -> Resul
         checked(&a),
         Outcome::Compared {
             reference: true,
-            sample: false
+            samples: [false, true, true]
         }
     );
     assert!(a.run.log.contains("样本 A") && a.run.log.contains("FAILED"));
@@ -136,13 +141,10 @@ fn counterexample_then_fix_with_exactly_one_real_target_and_no_credit() -> Resul
     a.run.lab.book.data.draft.line = Some(model::EXAMPLE.into());
     assert!(perform(&mut a, Action::CheckCase)?);
     let case = a.run.lab.book.data.draft.case()?;
-    a.run.lab.book.remember(
-        &a.db.root,
-        Some(Saved {
-            name: "标题中间".into(),
-            case: case.clone(),
-        }),
-    )?;
+    a.run
+        .lab
+        .book
+        .save(&a.db.root, None, "标题中间", case.clone())?;
     assert!(!perform(&mut a, Action::TryCase)?, "{}", a.run.log);
     assert_eq!(personal(&a), Outcome::Personal(false));
     assert!(a.run.log.contains("我的实现") && !a.run.log.contains("rustlab_acceptance"));
@@ -169,7 +171,7 @@ fn counterexample_then_fix_with_exactly_one_real_target_and_no_credit() -> Resul
     let mut a = App::new(root)?;
     a.open_case_trial()?;
     assert!(!a.run.lab.valid(&case));
-    assert_eq!(a.run.lab.book.data.saved.as_ref().unwrap().case, case);
+    assert_eq!(a.run.lab.book.data.saved[0].case, case);
     assert_eq!(a.work.files[MAIN], fixed);
     assert_eq!(grades(&a)?, before);
 
@@ -211,7 +213,7 @@ fn broken_student_code_does_not_affect_the_sample_and_never_fakes_success() -> R
         checked(&a),
         Outcome::Compared {
             reference: true,
-            sample: false
+            samples: [false, true, true]
         }
     );
     assert!(!perform(&mut a, Action::TryCase)?);
@@ -262,7 +264,7 @@ fn never_run_this(){panic!("不应该执行其他测试");}
         checked(&a),
         Outcome::Compared {
             reference: false,
-            sample: false
+            samples: [false; 3]
         }
     );
     assert!(perform(&mut a, Action::TryCase)?);
@@ -273,7 +275,7 @@ fn never_run_this(){panic!("不应该执行其他测试");}
         checked(&a),
         Outcome::Compared {
             reference: true,
-            sample: true
+            samples: [true, true, false]
         }
     );
     assert_eq!(grades(&a)?, before);
@@ -299,7 +301,7 @@ fn stop_and_late_completion_cannot_stamp_changed_inputs() -> Result<()> {
         checked(&a),
         Outcome::Compared {
             reference: true,
-            sample: true
+            samples: [true; 3]
         }
     );
     assert!(a.start(Action::TryCase).is_err());

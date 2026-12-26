@@ -116,6 +116,7 @@ impl Console {
             Some((Action::Sequence, _)) => "正在连续自测…",
             Some((Action::CheckCase, _)) => "正在检验用例…",
             Some((Action::TryCase, _)) => "正在测试我的代码…",
+            Some((Action::Batch, _)) => "正在运行个人测试…",
             Some((Action::Format, _)) => "正在格式化…",
             Some((Action::Check | Action::Clippy, _)) => "正在检查代码…",
             None => "",
@@ -677,11 +678,16 @@ impl App {
     }
     fn start(&mut self, action: Action) -> Result<()> {
         ensure!(self.run.job.is_none(), "已有任务在运行");
+        // In the saved list, the single-test command acts on the selected
+        // snapshot without replacing the independently autosaved draft.
+        let selected = action == Action::TryCase && self.case_list_visible();
+        let action = if selected { Action::Batch } else { action };
         self.persist()?;
         let dir = match action {
             Action::Probe => self.db.root.clone(),
             Action::Fetch => self.prepare_cache()?,
             Action::Sequence => self.prepare_sequence()?,
+            Action::Batch => self.prepare_batch(selected)?,
             Action::CheckCase | Action::TryCase => {
                 self.prepare_case(action == Action::CheckCase)?
             }
@@ -720,7 +726,7 @@ impl App {
             self.run.details = diagnostics::Details::First;
             self.run.cases.clear();
             self.run.reset_scroll = true;
-            if action == Action::CheckCase {
+            if matches!(action, Action::CheckCase | Action::Batch) {
                 self.run.checked_sources.clear();
             } else {
                 self.run.checked_sources.clone_from(&self.work.files);
@@ -730,7 +736,7 @@ impl App {
             self.run.cancelled = false;
             self.run.tab = if action == Action::Sequence {
                 sequence::TAB
-            } else if matches!(action, Action::CheckCase | Action::TryCase) {
+            } else if matches!(action, Action::CheckCase | Action::TryCase | Action::Batch) {
                 case_lab::TAB
             } else {
                 0
@@ -743,13 +749,16 @@ impl App {
             action,
             cwd: dir,
             input: self.run.input.clone(),
-            args: self
-                .run
-                .args
-                .lines()
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect(),
+            args: if action == Action::Batch {
+                self.run.lab.batch_targets()
+            } else {
+                self.run
+                    .args
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            },
         };
         self.run.job = Some((action, runner::start_with_mode(req, self.state.offline)));
         Ok(())
@@ -842,8 +851,10 @@ impl App {
                 } => {
                     // A stop can be requested between process exit and this frame.
                     let cancelled = cancelled
-                        || (matches!(a, Action::Sequence | Action::CheckCase | Action::TryCase)
-                            && self.run.stopping);
+                        || (matches!(
+                            a,
+                            Action::Sequence | Action::CheckCase | Action::TryCase | Action::Batch
+                        ) && self.run.stopping);
                     self.run.job = None;
                     self.run.stopping = false;
                     if cancelled {
@@ -864,7 +875,7 @@ impl App {
                     }
                     self.run.cancelled = cancelled;
                     self.run.result = (!cancelled).then_some(success);
-                    if matches!(a, Action::CheckCase | Action::TryCase) {
+                    if matches!(a, Action::CheckCase | Action::TryCase | Action::Batch) {
                         self.finish_case(ctx, a, success, cancelled, failure);
                         continue;
                     }

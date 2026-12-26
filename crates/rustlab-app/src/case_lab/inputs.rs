@@ -73,9 +73,35 @@ impl Panel {
                 self.focus_line = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if tab_hint(ui, "换题练习", false, "换一个中文标题，自己设计用例")
+                if tab_hint(ui, "换题练习", false, "试试中文、空白、空字符串或组合条件")
                 {
+                    self.preset = 0;
                     self.confirm = Some(Confirm::Challenge);
+                }
+                if !writing && ui.available_width() > 96. {
+                    let key = &mut self.book.data.draft.key;
+                    let wrapped = key.starts_with('\t') && key.ends_with('\t') && key.len() >= 2;
+                    if ui
+                        .add_enabled_ui(wrapped || key.chars().count() + 2 <= MAX_FIELD, |ui| {
+                            tab_hint(
+                                ui,
+                                if wrapped {
+                                    "去掉 Tab"
+                                } else {
+                                    "两端加 Tab"
+                                },
+                                wrapped,
+                                "为关键词添加或去掉两端各一个真实的制表符",
+                            )
+                        })
+                        .inner
+                    {
+                        *key = if wrapped {
+                            key[1..key.len() - 1].into()
+                        } else {
+                            format!("\t{key}\t")
+                        };
+                    }
                 }
             });
         });
@@ -181,22 +207,22 @@ impl Panel {
 
     pub(super) fn hints(&mut self, ui: &mut Ui) {
         let c = palette(ui.ctx());
-        ui.label(txt("怎样让这个测试发现错误？", 17., c.text).strong());
+        ui.label(txt("怎样让一条断言识别不同的错误？", 17., c.text).strong());
         caption(
             ui,
-            "01   只改关键词，分别试试标题的开头、中间和末尾。哪里还能找到它？",
+            "01   换一个位置，试试不同的空白字符。标题和关键词都为空时又会怎样？",
         );
         if self.hint >= 2 {
             caption(
                 ui,
-                "02   同一条断言要在参考实现上通过，在样本 A 上失败。先对比两个返回值。",
+                "02   先让参考实现通过，再观察哪些样本失败。用「两端加 Tab」换一种空白。",
             );
         }
         if self.hint >= 3 {
             ui.label(txt(format!("03   {EXAMPLE}"), 15., c.accent).monospace());
             caption(
                 ui,
-                "标题中间有 Rust。搜索忽略 ASCII 大小写，所以 rust 应该能找到。",
+                "再试试把关键词换成 \"\\tRuSt\\t\"。最后把两个参数都写成 \"\"，观察每组差异。",
             );
         }
         ui.horizontal(|ui| {
@@ -215,154 +241,6 @@ impl Panel {
             }
             if tab(ui, "继续填写", false) {
                 self.view = View::Write;
-            }
-        });
-    }
-
-    pub(super) fn saved(&mut self, ui: &mut Ui, screen: &Screen<'_>) {
-        let c = palette(ui.ctx());
-        if let Some(e) = &self.book.error {
-            ui.label(txt(e, 14., c.gold));
-            if let Some(path) = &self.book.copy {
-                ui.label(txt(format!("草稿副本  {}", path.display()), 13., c.muted));
-            }
-            if secondary(ui, "另存副本").clicked() {
-                self.message = match self.book.save_copy(screen.home) {
-                    Ok(()) => "已另存草稿".into(),
-                    Err(e) => format!("另存失败  {e}"),
-                };
-            }
-        }
-        let case = self.book.data.draft.case().ok();
-        let valid = case.as_ref().is_some_and(|case| self.valid(case));
-        ui.horizontal(|ui| {
-            ui.label(txt("用例名称", 14., c.text));
-            let edit = ui.add(
-                TextEdit::singleline(&mut self.book.data.draft.name)
-                    .id_salt("personal-name")
-                    .char_limit(MAX_NAME)
-                    .desired_width(215.)
-                    .margin(Margin::symmetric(8, 5)),
-            );
-            if std::mem::take(&mut self.focus_name) {
-                edit.request_focus();
-            }
-            let can_save = valid
-                && !self.book.data.draft.name.trim().is_empty()
-                && self.book.error.is_none()
-                && !screen.busy;
-            if ui
-                .add_enabled_ui(can_save, |ui| primary(ui, "确认保存"))
-                .inner
-            {
-                if self.book.data.saved.is_some() {
-                    self.confirm = Some(Confirm::Replace);
-                } else {
-                    self.remember(screen.home);
-                }
-            }
-        });
-        if valid {
-            if let Some(case) = case {
-                ui.label(txt(case.assertion(), 14., c.blue).monospace());
-            }
-        } else {
-            caption(ui, "检验预期后可保存当前用例。草稿和已保存的用例分开保留。");
-        }
-        ui.separator();
-        if let Some(saved) = &self.book.data.saved {
-            ui.horizontal_wrapped(|ui| {
-                pill(ui, "已保存", c.accent);
-                ui.label(txt(&saved.name, 15., c.text).strong());
-                if secondary(ui, "载入编辑").clicked() {
-                    self.confirm = Some(Confirm::Restore);
-                }
-                if tab(ui, "删除用例", false) {
-                    self.confirm = Some(Confirm::Delete);
-                }
-            });
-            ui.label(txt(saved.case.assertion(), 14., c.text).monospace());
-            caption(ui, "载入后可改名或修改断言。重开客户端后需重新检验预期。");
-        } else {
-            caption(
-                ui,
-                "还没有保存的用例。这次试用可保存一条，未完成的草稿会自动保留。",
-            );
-        }
-    }
-
-    fn remember(&mut self, home: &Path) {
-        let d = &self.book.data.draft;
-        let Ok(case) = d.case() else { return };
-        if !self.valid(&case) || d.name.trim().is_empty() {
-            return;
-        }
-        let item = Saved {
-            case,
-            name: d.name.trim().into(),
-        };
-        if self.book.remember(home, Some(item)).is_ok() {
-            self.message = "已保存到「我的测试」".into();
-        }
-    }
-
-    pub(super) fn confirmation(&mut self, ui: &mut Ui, action: Confirm, screen: &Screen<'_>) {
-        let c = palette(ui.ctx());
-        let name = self
-            .book
-            .data
-            .saved
-            .as_ref()
-            .map(|s| s.name.as_str())
-            .unwrap_or_default();
-        let (title, button) = match action {
-            Confirm::DiscardLine => (
-                "这条断言还没写完。丢弃手写内容，返回填写区？".into(),
-                "丢弃手写内容",
-            ),
-            Confirm::Challenge => (
-                "用「写周报」替换当前草稿？已保存的用例会保留。".into(),
-                "开始练习",
-            ),
-            Confirm::Restore => (format!("用「{name}」替换当前草稿？"), "确认载入"),
-            Confirm::Delete => (
-                format!("删除已保存的「{name}」？当前草稿会保留。"),
-                "确认删除",
-            ),
-            Confirm::Replace => (format!("用当前草稿覆盖已保存的「{name}」？"), "确认覆盖"),
-        };
-        ui.label(txt(title, 16., c.text).strong());
-        ui.horizontal(|ui| {
-            if primary(ui, button) {
-                self.confirm = None;
-                match action {
-                    Confirm::DiscardLine => self.book.data.draft.line = None,
-                    Confirm::Challenge => {
-                        self.book.data.draft = Draft {
-                            title: "写周报".into(),
-                            key: String::new(),
-                            name: "中文搜索".into(),
-                            ..Draft::default()
-                        };
-                        self.reset_view();
-                    }
-                    Confirm::Replace => self.remember(screen.home),
-                    Confirm::Restore => {
-                        if let Some(saved) = self.book.data.saved.clone() {
-                            self.book.data.draft.use_case(saved.case);
-                            self.book.data.draft.name = saved.name;
-                            self.reset_view();
-                        }
-                    }
-                    Confirm::Delete => {
-                        if self.book.remember(screen.home, None).is_ok() {
-                            self.message = "已删除用例".into();
-                        }
-                    }
-                }
-            }
-            if secondary(ui, "取消").clicked() {
-                self.confirm = None;
             }
         });
     }

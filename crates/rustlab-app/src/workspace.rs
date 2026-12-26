@@ -222,7 +222,7 @@ impl App {
                             if self.mode.submittable() && primary(ui, "提交验收") {
                                 self.launch(Action::Test);
                             }
-                            if self.has_case_lab() && tab_hint(ui,"写测试", self.case_lab_visible(), "展开或收起    F6\n检验用例    Ctrl + F6\n测我的代码    Ctrl + Shift + F6") {
+                            if self.has_case_lab() && tab_hint(ui,"写测试", self.case_lab_visible(), "展开或收起    F6\n检验用例    Ctrl + F6\n测我的代码    Ctrl + Shift + F6\n运行全部    F8") {
                                 self.toggle_case_lab();
                             }
                             if self.has_sequence() && tab_hint(ui, "连续自测", self.sequence_visible(), "展开或收起    F6\n运行当前场景    Ctrl + F6\n切换步骤    Alt + Page Up / Page Down") {
@@ -904,7 +904,7 @@ impl App {
                     pill(ui, "已停止", colors.muted);
                 } else if matches!(
                     self.run.last_action,
-                    Some(Action::CheckCase | Action::TryCase)
+                    Some(Action::CheckCase | Action::TryCase | Action::Batch)
                 ) && self.run.result.is_some()
                 {
                     pill(ui, "个人测试结束", colors.muted);

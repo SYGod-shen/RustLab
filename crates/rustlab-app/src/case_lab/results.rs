@@ -4,7 +4,7 @@ use super::{
     *,
 };
 
-fn good(c: Palette) -> Color32 {
+pub(super) fn good(c: Palette) -> Color32 {
     if c.light {
         Color32::from_rgb(0, 112, 94)
     } else {
@@ -12,7 +12,7 @@ fn good(c: Palette) -> Color32 {
     }
 }
 
-fn issue(outcome: Outcome) -> &'static str {
+pub(super) fn issue(outcome: Outcome) -> &'static str {
     match outcome {
         Outcome::Panicked => "函数发生 panic，未返回结果。检查 todo! 或查看原始输出。",
         Outcome::Stopped => "已停止，未验证。",
@@ -245,50 +245,230 @@ fn explain_search(ui: &mut Ui, case: &Case, time: f32) {
     caption(ui, why);
 }
 
-fn card_result(
-    ui: &mut Ui,
-    title: &str,
-    observation: Option<(bool, bool)>,
-    placeholder: &str,
-    t: f32,
+pub(super) fn hit_names(hits: [bool; 3]) -> String {
+    ["A", "B", "C"]
+        .into_iter()
+        .zip(hits)
+        .filter_map(|(s, hit)| hit.then_some(s))
+        .collect::<Vec<_>>()
+        .join("、")
+}
+
+struct Card {
+    name: &'static str,
+    value: Option<(bool, bool)>,
+    idle: &'static str,
+    selected: bool,
     compact: bool,
-) {
+    progress: f32,
+}
+fn card_result(ui: &mut Ui, card: Card) -> bool {
     let c = palette(ui.ctx());
-    let progress = smooth(t / 0.32);
-    let color = match observation {
+    let clickable = card.value.is_some() && card.name != "参考实现";
+    let height = if card.compact { 48. } else { 64. };
+    let width = ui.available_width();
+    let (rect, mut response) = ui.allocate_exact_size(
+        vec2(width, height),
+        if clickable {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    if clickable {
+        response = response
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(format!("查看{}的匹配规则", card.name));
+    }
+    let p = card.progress;
+    let color = match card.value {
         Some((_, true)) => good(c),
         Some((_, false)) => c.red,
         None => c.muted,
     };
-    Frame::new()
-        .stroke(Stroke::new(1.0_f32, blend(c.line, color, progress * 0.48)))
-        .fill(blend(c.panel, color, progress * 0.045))
-        .inner_margin(Margin::symmetric(12, 8))
-        .corner_radius(10)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if !compact {
-                ui.label(txt(title, 14., c.muted));
-            }
+    let hover = if clickable {
+        hover_amount(&response)
+    } else {
+        0.
+    };
+    let active = toggle_amount(ui.ctx(), response.id.with("select"), card.selected, 0.18);
+    let painter = ui.painter();
+    painter.rect_filled(
+        rect,
+        9.,
+        blend(
+            blend(c.panel, color, p * 0.05),
+            c.selected,
+            (hover * 0.55).max(active),
+        ),
+    );
+    let border = if response.has_focus() {
+        c.blue
+    } else {
+        blend(blend(c.line, color, p * 0.50), c.accent, active)
+    };
+    painter.rect_stroke(
+        rect,
+        9.,
+        Stroke::new(1.0_f32 + active, border),
+        StrokeKind::Inside,
+    );
+    let x = rect.left() + 9.;
+    let top = rect.top() + if card.compact { 12. } else { 16. };
+    let y = rect.bottom() - if card.compact { 14. } else { 20. } + (1. - p) * 4.;
+    painter.text(
+        pos2(x, top),
+        Align2::LEFT_CENTER,
+        card.name,
+        FontId::proportional(13.),
+        if card.selected { c.accent } else { c.muted },
+    );
+    if let Some((value, pass)) = card.value {
+        let text = if pass { "通过" } else { "失败" };
+        painter.text(
+            pos2(x, y),
+            Align2::LEFT_CENTER,
+            if value { "true" } else { "false" },
+            FontId::monospace(if width < 120. { 15. } else { 18. }),
+            c.text.gamma_multiply(p),
+        );
+        let position = if width >= 120. { y } else { top };
+        painter.text(
+            pos2(rect.right() - 8., position),
+            Align2::RIGHT_CENTER,
+            text,
+            FontId::proportional(12.),
+            color.gamma_multiply(p),
+        );
+        if width > 126. {
+            let box_rect = Rect::from_center_size(pos2(rect.right() - 45., y), vec2(16., 16.));
+            let mut icon = ui.new_child(UiBuilder::new().max_rect(box_rect));
+            mark(&mut icon, pass, color, smooth((p - 0.2) / 0.8));
+        }
+    } else {
+        painter.text(
+            pos2(x, y),
+            Align2::LEFT_CENTER,
+            card.idle,
+            FontId::proportional(13.),
+            c.muted,
+        );
+    }
+    clickable && response.clicked()
+}
+
+fn explain_space(ui: &mut Ui, case: &Case, time: f32) {
+    let c = palette(ui.ctx());
+    let raw = &case.key;
+    let progress = smooth(time / 0.55);
+    ui.columns(2, |columns| {
+        for (index, method) in ["trim()", "trim_matches(' ')"].into_iter().enumerate() {
+            let result = if index == 0 {
+                raw.trim()
+            } else {
+                raw.trim_matches(' ')
+            };
+            let ui = &mut columns[index];
+            let (area, response) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 26.), Sense::hover());
+            let full = format!("{method}  →  {result:?}");
+            response.on_hover_text(&full);
+            let paint = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
+            let label = paint.text(
+                area.left_center(),
+                Align2::LEFT_CENTER,
+                method,
+                FontId::monospace(12.),
+                c.accent,
+            );
+            let start = raw.len()
+                - raw
+                    .trim_start_matches(if index == 0 {
+                        char::is_whitespace as fn(char) -> bool
+                    } else {
+                        |c: char| c == ' '
+                    })
+                    .len();
+            let prefix = raw[..start].escape_debug().to_string();
+            let suffix = raw[start + result.len()..].escape_debug().to_string();
+            let font = FontId::monospace(14.);
+            let faded = c.muted.gamma_multiply(1. - progress);
+            let x = label.right() + 7.;
+            let offset = paint
+                .layout_no_wrap(prefix.clone(), font.clone(), c.muted)
+                .size()
+                .x
+                * (1. - progress);
+            let color = if result == raw.trim() { good(c) } else { c.red };
+            paint.text(
+                pos2(x, area.center().y - 7. * progress),
+                Align2::LEFT_CENTER,
+                prefix,
+                font.clone(),
+                faded,
+            );
+            let value = paint.layout_no_wrap(format!("{result:?}"), font.clone(), color);
+            let rect = Rect::from_min_size(
+                pos2(x + offset, area.center().y - value.size().y / 2.),
+                value.size(),
+            );
+            paint.rect_filled(rect.expand(2.), 4., color.gamma_multiply(0.14));
+            paint.galley(rect.min, value, color);
+            paint.text(
+                pos2(rect.right() + 2., area.center().y - 7. * progress),
+                Align2::LEFT_CENTER,
+                suffix,
+                font,
+                faded,
+            );
+        }
+    });
+    caption(
+        ui,
+        if raw.trim() != raw.trim_matches(' ') {
+            "B 只去掉普通空格，保留了其他空白。参考实现会清除两端的所有空白。"
+        } else {
+            "B 只去掉普通空格。这次处理结果相同，试试在关键词两端加 Tab。"
+        },
+    );
+}
+
+fn explain_empty(ui: &mut Ui, case: &Case, time: f32) {
+    let c = palette(ui.ctx());
+    let empty = case.title.is_empty();
+    let key_empty = case.key.trim().is_empty();
+    let progress = smooth(time / 0.5);
+    ui.columns(2, |cols| {
+        let display = if key_empty {
+            r#"contains("")  →  true"#
+        } else {
+            "contains(key)"
+        };
+        let (test, result) = if empty {
+            ("标题为空", "直接返回 false")
+        } else {
+            ("标题非空", "继续查找")
+        };
+        cols[0].label(txt(format!("参考  {display}"), 13., c.accent).monospace());
+        cols[1].horizontal(|ui| {
+            ui.label(txt(format!("C   {test}"), 13., c.text));
             let span = motion::PaintSpan::inside(ui);
-            ui.horizontal(|ui| {
-                if compact {
-                    ui.label(txt(title, 14., c.muted));
-                }
-                if let Some((value, pass)) = observation {
-                    ui.label(txt(value.to_string(), 20., c.text).monospace().strong());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 5.;
-                        ui.label(txt(if pass { "断言通过" } else { "断言失败" }, 13., color));
-                        mark(ui, pass, color, smooth((t - 0.07) / 0.24));
-                    });
-                } else {
-                    ui.label(txt("—", 19., c.muted));
-                    ui.label(txt(placeholder, 13., c.muted));
-                }
-            });
-            span.move_by(ui.ctx(), vec2(0., (1. - progress) * 6.), progress);
+            ui.label(txt(
+                format!("→  {result}"),
+                13.,
+                if empty && key_empty { c.red } else { c.blue },
+            ));
+            span.move_by(ui.ctx(), vec2(-14. * (1. - progress), 0.), progress);
         });
+    });
+    caption(
+        ui,
+        if empty && key_empty {
+            "空关键词能匹配空标题。C 遇到空标题就返回 false，漏掉了这个情况。"
+        } else {
+            "C 会拒绝所有空标题。试试让标题和处理空白后的关键词同时为空。"
+        },
+    );
 }
 
 impl Panel {
@@ -308,13 +488,14 @@ impl Panel {
         let time = elapsed(ui.ctx(), self.completed_at);
         let t = if self.animating_mine { 1. } else { time };
         let observed = reference.map(|r| r.outcome);
-        let (base, sample) = match observed {
-            Some(Outcome::Compared { reference, sample }) => {
-                (Some((reference, true)), Some((sample, reference == sample)))
-            }
-            Some(Outcome::WrongExpectation(value)) => (Some((value, false)), None),
-            _ => (None, None),
+        let base = match observed {
+            Some(Outcome::Compared { reference, .. }) => Some((reference, true)),
+            Some(Outcome::WrongExpectation(value)) => Some((value, false)),
+            _ => None,
         };
+        let samples = observed.and_then(Outcome::samples);
+        let hits = hit_names(observed.map(Outcome::hits).unwrap_or_default());
+        let hit_label = format!("已识别样本 {hits}");
         target(
             ui,
             title,
@@ -330,34 +511,52 @@ impl Panel {
         } else {
             "等待检验"
         };
-        ui.columns(2, |columns| {
-            card_result(
-                &mut columns[0],
-                "参考实现",
-                base,
-                idle,
-                if base.is_some() { t - 0.14 } else { 1. },
-                screen.narrow,
-            );
-            card_result(
-                &mut columns[1],
-                "样本 A",
-                sample,
-                if base.is_some() { "未执行" } else { idle },
-                if sample.is_some() { t - 0.39 } else { 1. },
-                screen.narrow,
-            );
+        ui.columns(4, |cols| {
+            for (i, name) in ["参考实现", "样本 A", "样本 B", "样本 C"]
+                .into_iter()
+                .enumerate()
+            {
+                let value = if i == 0 {
+                    base
+                } else {
+                    samples.map(|values| {
+                        let v = values[i - 1];
+                        (v, Some(v) == base.map(|(r, _)| r))
+                    })
+                };
+                let progress = if value.is_some() {
+                    smooth((t - 0.08 - i as f32 * 0.125) / 0.26)
+                } else {
+                    1.
+                };
+                if card_result(
+                    &mut cols[i],
+                    Card {
+                        name,
+                        value,
+                        idle: if base.is_some() { "未执行" } else { idle },
+                        selected: self.why && self.sample + 1 == i && samples.is_some(),
+                        compact: screen.narrow,
+                        progress,
+                    },
+                ) {
+                    self.why = true;
+                    self.sample = i - 1;
+                    self.explain_at = Some(cols[i].input(|i| i.time));
+                    self.scroll_to_result = Some(true);
+                }
+            }
         });
-        let can_explain = matches!(observed, Some(Outcome::Compared { .. }));
+        let can_explain = samples.is_some();
         let (label, tip, color) = match observed {
-            Some(Outcome::Compared { reference, sample }) if reference != sample => (
-                "已识别这个错误",
-                "同一条断言在参考实现上通过，在样本 A 上失败。",
+            Some(Outcome::Compared { .. }) if !hits.is_empty() => (
+                hit_label.as_str(),
+                "参考实现通过了。点击任一张样本卡，对比它的处理方式。",
                 good(c),
             ),
             Some(Outcome::Compared { .. }) => (
                 "用例有效，暂未发现差异",
-                "两边都通过了。试试把关键词换到标题中间。",
+                "试试换个位置、两端加 Tab，或让两个字符串都为空。",
                 c.blue,
             ),
             Some(Outcome::WrongExpectation(_)) => (
@@ -366,7 +565,7 @@ impl Panel {
                 c.gold,
             ),
             Some(other) => ("本次未验证", issue(other), c.gold),
-            None if checking => ("正在检验用例", "先验证你的预期，再检查样本 A。", c.accent),
+            None if checking => ("正在检验用例", "先验证你的预期，再检查三个样本。", c.accent),
             None if stale => (
                 "输入或预期已改动",
                 "请重新检验。上次结果可在「原始输出」中查看。",
@@ -374,7 +573,7 @@ impl Panel {
             ),
             None => (
                 "这条测试能发现错误吗？",
-                "选好预期，再用同一条断言检验两个版本。",
+                "先选一个预期，再用同一条断言检验三个样本。",
                 c.text,
             ),
         };
@@ -412,7 +611,12 @@ impl Panel {
             && can_explain
             && let Some(case) = case.as_ref()
         {
-            explain_search(ui, case, elapsed(ui.ctx(), self.explain_at));
+            let time = elapsed(ui.ctx(), self.explain_at);
+            match self.sample {
+                1 => explain_space(ui, case, time),
+                2 => explain_empty(ui, case, time),
+                _ => explain_search(ui, case, time),
+            }
         } else {
             caption(ui, tip);
         }
@@ -463,6 +667,7 @@ impl Panel {
                     if tab(ui, "查看断言", false) {
                         self.view = View::Raw;
                         self.raw_mine = true;
+                        self.library.show_batch = false;
                     }
                 });
             } else {
@@ -490,16 +695,39 @@ impl Panel {
     pub(super) fn raw(&mut self, ui: &mut Ui, screen: &Screen<'_>, click: &mut Click) {
         let c = palette(ui.ctx());
         ui.horizontal(|ui| {
-            for (mine, label) in [(false, "参考与样本 A"), (true, "我的实现")] {
-                if tab(ui, label, mine == self.raw_mine) && self.pending.is_none() {
+            for (mine, label) in [(false, "参考与样本"), (true, "我的实现")] {
+                if tab(ui, label, !self.library.show_batch && mine == self.raw_mine)
+                    && self.pending.is_none()
+                {
                     self.raw_mine = mine;
+                    self.library.show_batch = false;
                 }
             }
-            if self.raw_mine && screen.diagnostics && secondary(ui, "查看编译诊断").clicked()
+            if !self.batch.rows.is_empty() {
+                for (reference, label) in [(true, "批量复核"), (false, "批量实测")] {
+                    if tab(
+                        ui,
+                        label,
+                        self.library.show_batch && self.library.batch_phase == reference,
+                    ) {
+                        self.library.show_batch = true;
+                        self.library.batch_phase = reference;
+                    }
+                }
+            }
+            if (if self.library.show_batch {
+                screen.batch_diagnostics
+            } else {
+                self.raw_mine && screen.diagnostics
+            }) && secondary(ui, "查看编译诊断").clicked()
             {
                 *click = Click::Diagnostics;
             }
         });
+        if self.library.show_batch {
+            self.batch_output(ui, screen);
+            return;
+        }
         let Some(r) = (if self.raw_mine {
             &self.personal
         } else {
@@ -523,17 +751,17 @@ impl Panel {
         }
         ui.label(txt(r.case.assertion(), 14., c.blue).monospace());
         let summary = match r.outcome {
-            Outcome::Compared { reference, sample } if reference != sample => {
-                format!("预期 {reference}，样本 A 实际返回 {sample}。下方 Cargo 报红的是样本断言。")
-            }
-            Outcome::Compared { reference, .. } => {
-                format!("预期 {reference}，两个实现都符合预期。")
-            }
+            Outcome::Compared {
+                reference,
+                samples: [a, b, c],
+            } => format!(
+                "预期 {reference}   ·   A {a}   B {b}   C {c}。Cargo 报红表示有样本断言失败。"
+            ),
             Outcome::Personal(actual) => {
                 format!("我的实现  ·  预期 {}   实际 {actual}", r.case.expected)
             }
             Outcome::WrongExpectation(actual) => format!(
-                "参考实现  ·  预期 {}   实际 {actual}，未运行样本 A。",
+                "参考实现  ·  预期 {}   实际 {actual}，三个样本均未执行。",
                 r.case.expected
             ),
             other => issue(other).into(),

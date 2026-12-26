@@ -152,9 +152,20 @@ impl App {
                     add(
                         Command::Run(Action::TryCase),
                         "工作台",
-                        "测我的代码",
+                        if self.case_list_visible() {
+                            "只测选中的用例"
+                        } else {
+                            "测我的代码"
+                        },
                         "Ctrl + Shift + F6",
                         "写测试 个人用例",
+                    );
+                    add(
+                        Command::Run(Action::Batch),
+                        "工作台",
+                        "运行全部个人测试",
+                        "F8",
+                        "写测试 批量 我的测试",
                     );
                 }
             }

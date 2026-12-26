@@ -27,6 +27,8 @@ enum Scenario {
     FilesSmall,
     Cases,
     CasesSmall,
+    Batch,
+    BatchSmall,
     Stop,
     Timings,
 }
@@ -56,6 +58,8 @@ impl Scenario {
                 "--files-small" => return Self::FilesSmall,
                 "--case" => return Self::Cases,
                 "--case-small" => return Self::CasesSmall,
+                "--batch" => return Self::Batch,
+                "--batch-small" => return Self::BatchSmall,
                 "--stop" => return Self::Stop,
                 "--timings" => return Self::Timings,
                 _ => {}
@@ -87,6 +91,8 @@ impl Scenario {
             Self::FilesSmall => ("files-small-replay", 730),
             Self::Cases => ("case-replay", 700),
             Self::CasesSmall => ("case-small-replay", 700),
+            Self::Batch => ("batch-replay", 1008),
+            Self::BatchSmall => ("batch-small-replay", 1008),
             Self::Stop => ("stop-replay", 60),
             Self::Timings => ("timings", 680),
         }
@@ -106,6 +112,7 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
             | Scenario::SequenceSmall
             | Scenario::FilesSmall
             | Scenario::CasesSmall
+            | Scenario::BatchSmall
     );
     if narrow {
         options.viewport = options.viewport.with_inner_size([940., 620.]);
@@ -146,12 +153,17 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
                     | Scenario::FilesSmall
                     | Scenario::Cases
                     | Scenario::CasesSmall
+                    | Scenario::Batch
+                    | Scenario::BatchSmall
             ) {
                 app.state.offline = true;
                 app.state.light = narrow;
                 app.state.reduce_motion = narrow;
                 set_motion_enabled(ctx, !narrow);
-                if matches!(scenario, Scenario::Cases | Scenario::CasesSmall) {
+                if matches!(
+                    scenario,
+                    Scenario::Cases | Scenario::CasesSmall | Scenario::Batch | Scenario::BatchSmall
+                ) {
                     app.open_case_trial()?;
                 } else if matches!(scenario, Scenario::Files | Scenario::FilesSmall) {
                     app.open_file_trial()?;
@@ -321,8 +333,16 @@ impl eframe::App for Replay {
                 });
             }
         };
-        if matches!(self.scenario, Scenario::Cases | Scenario::CasesSmall) {
-            match self.step {
+        let batch = matches!(self.scenario, Scenario::Batch | Scenario::BatchSmall);
+        if batch || matches!(self.scenario, Scenario::Cases | Scenario::CasesSmall) {
+            let phase = if !batch {
+                self.step
+            } else if (856..=875).contains(&self.step) {
+                self.step - 318
+            } else {
+                u32::MAX
+            };
+            match phase {
                 335 => key(Modifiers::CTRL, Key::A),
                 339 => raw.events.push(Event::Text(
                     r#"assert!(matches("阅读 Rust 书籍", "rust"));"#.into(),
@@ -341,6 +361,7 @@ impl eframe::App for Replay {
                 542..=552 => key(Modifiers::SHIFT, Key::ArrowRight),
                 557 => raw.events.push(Event::Text("contains".into())),
                 576 => key(Modifiers::NONE, Key::F6),
+                _ if batch && self.step == 900 => key(Modifiers::NONE, Key::F8),
                 _ => self.click_target(raw),
             }
             return;
@@ -641,6 +662,20 @@ impl eframe::App for Replay {
             }
         });
         self.app.update(ctx, frame);
+        let batch = matches!(self.scenario, Scenario::Batch | Scenario::BatchSmall);
+        if batch {
+            self.find_target(ctx);
+            if matches!(self.step, 82 | 285 | 494 | 672 | 903) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(240),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            self.app.check_batch_frame(self.step);
+        }
         let cases = matches!(self.scenario, Scenario::Cases | Scenario::CasesSmall);
         if cases {
             self.find_target(ctx);
@@ -1085,10 +1120,53 @@ impl eframe::App for Replay {
             println!("frame {}  {:?}", self.step, self.app.page);
             self.logged = Some(self.app.page);
         }
-        let capture = if (sequence || files || cases)
+        let capture = if (sequence || files || cases || batch)
             && std::env::var_os("RUSTLAB_REPLAY_ALL_FRAMES").is_some()
         {
             true
+        } else if batch {
+            matches!(
+                self.step,
+                9 | 37
+                    | 69
+                    | 81
+                    | 88
+                    | 111
+                    | 125
+                    | 143
+                    | 162
+                    | 182
+                    | 202
+                    | 247
+                    | 273
+                    | 284
+                    | 313
+                    | 326
+                    | 351
+                    | 368
+                    | 407
+                    | 453
+                    | 482
+                    | 493
+                    | 507
+                    | 527
+                    | 541
+                    | 572
+                    | 610
+                    | 653
+                    | 671
+                    | 679
+                    | 693
+                    | 728
+                    | 758
+                    | 800
+                    | 850
+                    | 872
+                    | 893
+                    | 910
+                    | 953
+                    | 1008
+            )
         } else if cases {
             matches!(
                 self.step,
@@ -1216,6 +1294,50 @@ impl eframe::App for Replay {
 fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
     let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
         &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if matches!(scenario, Scenario::Batch | Scenario::BatchSmall) {
+        &[
+            (12, "换题练习"),
+            (26, "制表符"),
+            (42, "开始练习"),
+            (58, "应该找到"),
+            (74, "检验用例"),
+            (130, "样本 B"),
+            (168, "保存用例"),
+            (185, "确认保存"),
+            (208, "设计用例"),
+            (222, "换题练习"),
+            (236, "空输入"),
+            (250, "开始练习"),
+            (263, "应该找到"),
+            (277, "检验用例"),
+            (332, "样本 C"),
+            (375, "保存用例"),
+            (392, "确认保存"),
+            (416, "设计用例"),
+            (430, "换题练习"),
+            (444, "组合条件"),
+            (458, "开始练习"),
+            (472, "应该找到"),
+            (486, "检验用例"),
+            (546, "样本 A"),
+            (580, "样本 B"),
+            (617, "保存用例"),
+            (634, "确认保存"),
+            (664, "运行全部"),
+            (742, "样本 B  2"),
+            (764, "全部  3"),
+            (785, "批量输出"),
+            (810, "我的测试"),
+            (831, "回到代码"),
+            (
+                if scenario == Scenario::Batch {
+                    970
+                } else {
+                    1100
+                },
+                "回放结果",
+            ),
+        ]
     } else if matches!(scenario, Scenario::Cases | Scenario::CasesSmall) {
         &[
             (12, "应该找到"),
@@ -1253,6 +1375,7 @@ fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
             (352, "检验用例"),
             (405, "保存用例"),
             (428, "确认保存"),
+            (439, "设计用例"),
             (449, "测我的代码"),
             (498, "原始输出"),
             (518, "回到代码"),

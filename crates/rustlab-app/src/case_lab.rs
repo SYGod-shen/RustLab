@@ -1,13 +1,15 @@
 //! 07-08 · design a counterexample, then try it on the current solution.
-//! Both commands run in disposable projects. Only Action::Test can award credit.
+//! All checks run in disposable projects. Only Action::Test can award credit.
 use super::*;
 use book::{Book, Saved};
 use execution::{Outcome, Pending, Record};
 use model::Case;
 
+mod batch;
 mod book;
 mod execution;
 mod inputs;
+mod library;
 mod model;
 mod panel;
 mod results;
@@ -22,6 +24,8 @@ enum View {
     #[default]
     Write,
     Saved,
+    Save,
+    Rename,
     Code,
     Raw,
     Hint,
@@ -30,15 +34,20 @@ enum View {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Confirm {
     DiscardLine,
-    Replace,
-    Restore,
-    Delete,
+    Replace(book::KeyId),
+    Restore(book::KeyId),
+    Delete(book::KeyId),
     Challenge,
+    New,
 }
 
 #[derive(Default)]
 pub(super) struct Panel {
     book: Book,
+    batch: batch::Batch,
+    library: library::Library,
+    sample: usize,
+    preset: usize,
     pending: Option<Pending>,
     comparison: Option<Record>,
     personal: Option<Record>,
@@ -61,6 +70,7 @@ pub(super) struct Panel {
 impl Panel {
     pub(super) fn load(&mut self, home: &Path) {
         self.book = Book::load(home);
+        self.library.selected = self.book.data.saved.first().map(|s| s.id);
     }
     pub(super) fn dirty(&self) -> bool {
         self.book.dirty()
@@ -96,7 +106,7 @@ impl Panel {
             "请先检验当前用例，确认预期正确"
         );
         let pending = Pending::prepare(home, lesson, files, case, compare)?;
-        let dir = pending.dir.path().to_owned();
+        let dir = pending.dir().to_owned();
         self.reset_view();
         if compare {
             self.comparison = None;
@@ -126,7 +136,7 @@ impl App {
                 comparison,
                 Some(Outcome::Compared {
                     reference: true,
-                    sample: true
+                    samples: [true; 3]
                 }),
                 "{}",
                 self.run.log
@@ -136,7 +146,7 @@ impl App {
                 comparison,
                 Some(Outcome::Compared {
                     reference: true,
-                    sample: false
+                    samples: [false, true, true]
                 }),
                 "{}",
                 self.run.log
@@ -144,7 +154,7 @@ impl App {
             198 => assert!(lab.why),
             290 => assert_eq!(comparison, Some(Outcome::WrongExpectation(true))),
             349 => assert_eq!(lab.book.data.draft.line.as_deref(), Some(model::EXAMPLE)),
-            444 => assert!(lab.book.data.saved.is_some()),
+            444 => assert!(!lab.book.data.saved.is_empty()),
             483 => assert_eq!(personal, Some(Outcome::Personal(false)), "{}", self.run.log),
             512 => assert!(lab.view == View::Raw && lab.raw_mine),
             535 => assert!(!self.case_lab_visible()),
@@ -219,6 +229,10 @@ impl App {
             }
             return;
         }
+        if self.run.job.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F8)) {
+            self.launch(Action::Batch);
+            return;
+        }
         let mine = Modifiers::CTRL | Modifiers::SHIFT;
         if self.run.job.is_none() && ctx.input_mut(|i| i.consume_key(mine, Key::F6)) {
             self.launch(Action::TryCase);
@@ -250,26 +264,34 @@ impl App {
         stopped: bool,
         failure: Option<std::io::ErrorKind>,
     ) {
+        let end = execution::End {
+            success,
+            stopped,
+            compile_error: self.run.diagnostics.iter().any(|p| p.error),
+            failure,
+        };
+        if action == Action::Batch {
+            self.finish_batch(ctx, end);
+            return;
+        }
         let Some(pending) = self.run.lab.pending.take() else {
             return;
         };
-        let compile_error = self.run.diagnostics.iter().any(|p| p.error);
-        let record = pending.finish(
-            success,
-            stopped,
-            compile_error,
-            failure,
-            &self.run.checked_sources,
-            &self.run.log,
-        );
+        let record = pending.finish(end, &self.run.checked_sources, &self.run.log);
         self.run.result = (!stopped).then_some(match record.outcome {
             Outcome::Compared { .. } => true,
             Outcome::Personal(value) => value == record.case.expected,
             _ => false,
         });
         if action == Action::CheckCase {
+            self.run.lab.sample = record.outcome.hits().iter().position(|&v| v).unwrap_or(0);
+            self.run
+                .lab
+                .remember_observation(&record.case, record.outcome);
+            self.run.lab.library.show_batch = false;
             self.run.lab.comparison = Some(record);
         } else {
+            self.run.lab.library.show_batch = false;
             self.run.lab.personal = Some(record);
         }
         self.run.lab.completed_at = Some(ctx.input(|i| i.time));

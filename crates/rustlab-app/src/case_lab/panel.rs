@@ -6,6 +6,7 @@ pub(super) enum Click {
     None,
     Check,
     Try,
+    Batch,
     Back,
     Stop,
     Diagnostics,
@@ -16,6 +17,7 @@ pub(super) struct Screen<'a> {
     pub home: &'a Path,
     pub busy: bool,
     pub diagnostics: bool,
+    pub batch_diagnostics: bool,
     pub narrow: bool,
 }
 
@@ -40,6 +42,9 @@ impl App {
             files: &self.work.files,
             home: &self.db.root,
             busy: self.run.job.is_some(),
+            batch_diagnostics: self.run.last_action == Some(Action::Batch)
+                && !self.run.diagnostics.is_empty()
+                && self.run.checked_sources == self.work.files,
             diagnostics: self.run.last_action == Some(Action::TryCase)
                 && !self.run.diagnostics.is_empty()
                 && self.run.checked_sources == self.work.files,
@@ -79,6 +84,10 @@ impl App {
                 content.set_clip_rect(ui.clip_rect().intersect(body.expand(2.)));
                 let view = lab.view;
                 motion::reveal(&mut content, "personal-view", view, |ui| {
+                    if view == View::Saved && lab.confirm.is_none() {
+                        lab.saved(ui, &screen, &mut click);
+                        return;
+                    }
                     ScrollArea::vertical()
                         .id_salt(("personal-content", view))
                         .auto_shrink([false, false])
@@ -89,7 +98,8 @@ impl App {
                             } else {
                                 match view {
                                     View::Write => lab.design(ui, &screen),
-                                    View::Saved => lab.saved(ui, &screen),
+                                    View::Saved => unreachable!(),
+                                    View::Save | View::Rename => lab.name_form(ui, &screen),
                                     View::Code => lab.code(ui, screen.files),
                                     View::Hint => lab.hints(ui),
                                     View::Raw => lab.raw(ui, &screen, &mut click),
@@ -113,6 +123,7 @@ impl App {
             Click::Back => self.toggle_case_lab(),
             Click::Check => self.launch(Action::CheckCase),
             Click::Try => self.launch(Action::TryCase),
+            Click::Batch => self.launch(Action::Batch),
             Click::Stop => self.stop_job(),
             Click::Diagnostics => {
                 self.run.tab = 1;
@@ -146,6 +157,9 @@ impl Panel {
                     self.view = view;
                     self.confirm = None;
                     self.message.clear();
+                    if view == View::Saved {
+                        self.library.scroll = true;
+                    }
                     if view == View::Hint {
                         self.hint = self.hint.max(1);
                     }
@@ -162,7 +176,10 @@ impl Panel {
                     ui.label(txt("另存草稿", 13., c.gold))
                         .on_hover_text("个人测试文件异常，打开「我的测试」查看副本。");
                 } else if wide && self.view == View::Write && self.pending.is_none() {
-                    caption(ui, "07-08   /   任务搜索");
+                    caption(
+                        ui,
+                        format!("已保存 {} 条   /   F8 运行全部", self.book.data.saved.len()),
+                    );
                 }
             });
         });
@@ -221,6 +238,39 @@ impl Panel {
         let unlocked = !screen.busy && self.confirm.is_none();
         let width = ui.available_width();
         ui.horizontal_centered(|ui| {
+            if let Some((reference, count)) = self.batch.progress() {
+                if secondary(ui, "停止测试").clicked() {
+                    *click = Click::Stop;
+                }
+                caption(
+                    ui,
+                    format!(
+                        "{}   ·   {count} 条",
+                        if reference {
+                            "1 / 2   检验预期和三个样本"
+                        } else {
+                            "2 / 2   测试我的实现"
+                        }
+                    ),
+                );
+                let phase = if motion_enabled(ui.ctx()) {
+                    ui.ctx().request_repaint();
+                    (ui.input(|i| i.time) * 1.1).fract() as f32
+                } else {
+                    0.45
+                };
+                let (bar, _) = ui
+                    .allocate_exact_size(vec2(ui.available_width().min(230.), 5.), Sense::hover());
+                ui.painter().rect_filled(bar, 3., c.line);
+                let x = bar.left()
+                    + bar.width() * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos()) * 0.72;
+                ui.painter().rect_filled(
+                    Rect::from_min_size(pos2(x, bar.top()), vec2(bar.width() * 0.28, bar.height())),
+                    3.,
+                    c.accent,
+                );
+                return;
+            }
             if self.pending.is_some() {
                 if secondary(ui, "停止测试").clicked() {
                     *click = Click::Stop;
@@ -237,6 +287,21 @@ impl Panel {
             }
             if self.confirm.is_some() {
                 caption(ui, "确认后才会更改用例。");
+                return;
+            }
+            if self.view == View::Saved {
+                self.library_actions(ui, screen, click);
+                return;
+            }
+            if matches!(self.view, View::Save | View::Rename) {
+                caption(
+                    ui,
+                    if self.message.is_empty() {
+                        "名称只用于显示。每次覆盖都会先确认。"
+                    } else {
+                        &self.message
+                    },
+                );
                 return;
             }
             if ui
@@ -257,9 +322,7 @@ impl Panel {
                 })
                 .inner
             {
-                self.view = View::Saved;
-                self.focus_name = true;
-                self.message.clear();
+                self.begin_save();
             }
             if screen.narrow
                 && self.view == View::Write
@@ -294,6 +357,18 @@ impl Panel {
                 ui.add(Label::new(txt(&self.message, 12., c.accent)).truncate());
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if width > 855.
+                    && !self.book.data.saved.is_empty()
+                    && ui
+                        .add_enabled_ui(unlocked, |ui| {
+                            secondary(ui, "运行全部")
+                                .on_hover_text("按列表顺序测试所有已保存的用例    F8")
+                                .clicked()
+                        })
+                        .inner
+                {
+                    *click = Click::Batch;
+                }
                 if ui
                     .add_enabled_ui(unlocked && valid, |ui| {
                         if valid {
