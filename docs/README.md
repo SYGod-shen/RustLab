@@ -14,20 +14,21 @@
 | v0.4 | [交互式教学](v0.4-requirements.md) | [v0.4.0 正式版说明](v0.4.0.md) · 所有权与借用、八个时间轴、中文安装与升级 |
 | v0.5 | [看懂报错，独立改对](v0.5-requirements.md) | [v0.5.0 正式版说明](v0.5.0.md) · 四类编译诊断、二十节课的验收反馈、三道复练 |
 | v0.6 | [连续自测，找到第一处偏差](v0.6-requirements.md) | [v0.6.0 正式版说明](v0.6.0.md) · 04-10 清单顺序与自编场景、05-10 文件读写与损坏保护 |
-| v0.7 | [自己写出能发现错误的测试](v0.7-requirements.md) | [v0.7.0 候选说明](v0.7.0.md) · 07-08 手写与批量测试、04-10 场景转回归测试 |
+| v0.7 | [自己写出能发现错误的测试](v0.7-requirements.md) | [v0.7.0 正式版说明](v0.7.0.md) · 07-08 三样本对照与批量测试、04-10 场景转回归测试 |
 
 ## 按任务查看
 
 | 想了解的操作 | 界面与演示 |
 | --- | --- |
-| 下载或升级 Windows 版 | [下载 v0.6.0](v0.6.0.md) · [从旧版升级](v0.6.0.md#从旧版升级) · [SHA-256 校验](v0.6.0.md#发布文件校验) · [安装与卸载验收](v0.6.0.md#windows-验收结果) |
+| 下载或升级 Windows 版 | [下载 v0.7.0](https://github.com/SYGod-shen/RustLab/releases/tag/v0.7.0) · [从旧版升级](v0.7.0.md#从旧版升级) · [SHA-256 校验](v0.7.0.md#发布文件校验) · [Windows 验收结果](v0.7.0.md#windows-验收结果) |
 | 从课程回到工作台 | [学习首页](home.png) · [课程中心](course.png) · [工作台](learn.png) · [复习中心](review.png) |
 | 理解所有权与借用 | [实验室分步演示](lab-motion.gif) · [诊断定位](diagnostic.png) · [练习验收](feedback.gif) |
 | 调整使用习惯 | [六种配色](themes.png) · [缩放预览](zoom.gif) · [主题和面板](appearance.gif) · [命令面板](commands.png) |
 | 读写与对比代码 | [编辑操作回放](editor.gif) · [窄窗口](editor-narrow.png) · [版本差异](editor-diff.png) |
 | 理解补全来源 | [基础名称](autocomplete.gif) · [跨模块字段和方法](semantic.gif) · [字符串成员](string-completion.gif) · [参数提示](semantic-signature.png) |
 | 找出多次操作中的第一次偏差 | [清单顺序](v06-list-order.png) · [完成了哪一项](v06-list-next.png) · [返回值与落盘内容](v06-file-return.png) · [损坏文件字节对照](v06-byte-check.png) |
-| 设计反例和保存回归测试 | [07-08 三样本对照](v07-search.png) · [批量运行](v07-batch.png) · [04-10 顺序偏差](v07-order.png) · [未验证的下一步](v07-unverified.png) |
+| 设计搜索反例 | [07-08 写测试](v0.7.0.md#07-08-从一条搜索断言开始) · [三样本对照](v07-search.png) · [批量运行](v07-batch.png) |
+| 保存回归测试 | [04-10 保存并重跑](v0.7.0.md#04-10-用同一组操作验证下一次修改) · [顺序偏差](v07-order.png) · [未验证的下一步](v07-unverified.png) |
 
 ## 如何复查
 

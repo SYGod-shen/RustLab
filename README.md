@@ -2,13 +2,14 @@
 
 中文桌面课程，共 12 个阶段 120 节，面向有其他语言编程经验的 Rust 初学者。课程从命令行任务清单起步，逐步学习所有权、集合、抽象、测试、并发、异步和后端开发，最后交付可在本机启动的 TaskFlow 服务。
 
-**v0.7.0 · 个人测试**　在 07-08 练习里写一条能找出错误的断言，在 04-10 把自编场景保存为回归测试。改完代码按 F8，再跑同一组测试。个人测试和连续自测都不计分，课程仍为 120 节。
+**[v0.7.0 正式版](https://github.com/SYGod-shen/RustLab/releases/tag/v0.7.0) · 写出能发现错误的测试**　在 07-08 对照三种错误实现，试试自己写的断言能发现什么问题。在 04-10 把自编场景存成 Rust 回归测试。改完代码按 **F8** 重跑。个人测试和连续自测都不计分，原有评分规则不变。
 
-[查看个人测试](#个人测试) · [安装与升级](#安装与升级) · [版本说明](docs/v0.7.0.md) · [从源代码开发](#从源代码开发)
+| Windows x64 下载 | 使用方式 | SHA-256 校验文件 |
+| --- | --- | --- |
+| **[中文安装包（EXE）](https://github.com/SYGod-shen/RustLab/releases/download/v0.7.0/RustLab-0.7.0-Setup-x64.exe)** | 首次安装，或从官方 v0.3.3、v0.4.0、v0.5.0、v0.6.0 升级 | [安装包校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.7.0/RustLab-0.7.0-Setup-x64.exe.sha256) |
+| **[便携版（ZIP）](https://github.com/SYGod-shen/RustLab/releases/download/v0.7.0/RustLab-windows-x64.zip)** | 完整解压，双击 `RustLab\RustLab.exe` | [便携版校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.7.0/RustLab-windows-x64.zip.sha256) |
 
-## 下载和试用
-
-正式发布的版本、Windows x64 中文安装包、便携 ZIP 和对应的 SHA-256 校验文件以 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/latest) 为准。开发分支和 CI 候选包可能包含尚未发布的功能。使用便携包时请先完整解压，再双击 `RustLab\RustLab.exe`。
+[安装与升级](#安装与升级) · [个人测试入门](#个人测试) · [v0.7.0 版本说明与校验值](docs/v0.7.0.md) · [最新稳定版](https://github.com/SYGod-shen/RustLab/releases/latest) · [从源代码开发](#从源代码开发)
 
 ## 版本需求与演示
 
@@ -20,13 +21,13 @@
 | v0.4 | [交互式教学](docs/v0.4-requirements.md) | [v0.4.0 正式版说明](docs/v0.4.0.md) · 所有权与借用对照、八个分步时间轴、中文安装向导 |
 | v0.5 | [看懂报错，独立改对](docs/v0.5-requirements.md) | [v0.5.0 正式版说明](docs/v0.5.0.md) · 关联诊断、[逐例验收](docs/v0.5.0.md#一次练习三个结果)、三道独立复练 |
 | v0.6 | [连续自测，找到第一处偏差](docs/v0.6-requirements.md) | [v0.6.0 正式版说明](docs/v0.6.0.md) · 自编清单、逐步回放、文件读写与损坏保护 |
-| v0.7 | [自己写出能发现错误的测试](docs/v0.7-requirements.md) | [个人测试操作说明](docs/v0.7.0.md) · 搜索反例、三种错误样本、场景转回归测试和批量重跑 |
+| v0.7 | [自己写出能发现错误的测试](docs/v0.7-requirements.md) | [v0.7.0 正式版说明](docs/v0.7.0.md) · 搜索反例、三种错误样本、场景转回归测试和批量重跑 |
 
 第一次体验可以从 **03-05「引用与借用」** 开始。先运行会触发 `E0382` 的示例，尝试借用字符串，再进入练习独立完成紧急任务识别。更多版本说明、原生回放和测试入口见[文档索引](docs/README.md)。
 
 ## 安装与升级
 
-程序未签名，Windows 可能提示未知发布者。请将下载的文件和对应的 `.sha256` 校验文件放在同一个目录，在该目录中用 PowerShell 7 核对。下面以安装包为例，校验便携版时将第一行的文件名换成 `RustLab-windows-x64.zip`。
+安装包和客户端均未签名，Windows 可能提示未知发布者。请将下载的文件和对应的 `.sha256` 校验文件放在同一个目录，在该目录中用 PowerShell 7 核对。下面以安装包为例，校验便携版时将第一行的文件名换成 `RustLab-windows-x64.zip`。
 
 ```powershell
 $file = '.\RustLab-0.7.0-Setup-x64.exe'
@@ -39,7 +40,7 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 2. 默认安装在 `%LOCALAPPDATA%\Programs\RustLab`。从官方 v0.3.3 脚本安装版升级时，使用默认目录。从 v0.4.0、v0.5.0 或 v0.6.0 安装版升级时，保留原安装目录。更换目录前请先卸载旧版。若遇到同名文件或快捷方式冲突，请先确认原文件用途。
 3. 可按需勾选桌面快捷方式，在完成页选择启动。以后从 Windows 设置的「应用 → 已安装的应用」卸载 RustLab。学习进度、源码、笔记、快照、复练草稿、自编场景和个人测试保留在 `%LOCALAPPDATA%\RustLab` 或 `RUSTLAB_HOME` 指定的位置。请勿用旧版脚本卸载向导安装的程序。
 
-**便携使用**　解压后直接运行 `RustLab\RustLab.exe`，默认与安装版共用学习目录。ZIP 中的 `install.ps1` 仅供脚本部署，便携使用时无需执行。使用安装向导后请避免混用该脚本。
+**便携使用**　将 ZIP 解压到新目录，直接运行 `RustLab\RustLab.exe`。默认与安装版共用学习目录，设置过 `RUSTLAB_HOME` 时请沿用原路径。独立试用版的 `trial-data` 不会自动导入。ZIP 中的 `install.ps1` 仅供脚本部署，便携使用时无需执行。使用安装向导后请避免混用该脚本。
 
 阅读课程和查看图解不需要编译器。运行代码需要 Windows x64、Rust 2024 工具链、MSVC C++ Build Tools 和 Windows SDK。优先使用 mise，也能检测已有的独立 Rust 工具链。进入「环境与设置 → 环境与数据」点击「检测环境」可检查编译和链接，也可以从底栏的环境状态直接进入。使用系统中文字体，推荐安装微软雅黑。
 
@@ -144,7 +145,7 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 
 **04-10 任务清单**　按 F6，选择已有场景或新建一组操作，按 Alt + F8 预览每一步的长度、顺序和完成状态，确认保存。之后修改或删除场景都不会更改已保存的测试。连续自测可以继续观察后续步骤，回归测试在本条断言失败时停止，后续步骤标为「未验证」。
 
-按 Shift + F8 打开「我的测试」，可以改名、调整顺序或确认删除。按 F8 在当前练习副本中运行本课保存的测试，结果会定位到第一条问题。修改源码后重新运行才能确认修复。重开列表、查看详情、回放或复制 Rust 代码都不会运行测试。独立保存的测试不会加入课程验收。自行把复制的代码粘贴到练习后，提交时会运行源码中包含的测试。
+按 Shift + F8 打开「我的测试」，可以改名、调整顺序或确认删除。按 F8 在当前练习副本中运行本课已保存的有效测试，按 Ctrl + Shift + F6 只测选中项。未完成的草稿不会运行。修改源码后重新运行才能确认修复。重开列表、查看详情、回放或复制 Rust 代码都不会运行测试。独立保存的测试不会加入课程验收。自行把复制的代码粘贴到练习后，提交时会运行源码中包含的测试。
 
 ### 数据与离线学习
 
