@@ -2,18 +2,16 @@
 
 中文桌面课程，共 12 个阶段 120 节，面向有其他语言编程经验的 Rust 初学者。课程从命令行任务清单起步，逐步学习所有权、集合、抽象、测试、并发、异步和后端开发，最后交付可在本机启动的 TaskFlow 服务。
 
-**v0.5.0 正式版** 支持从编译报错跳转到相关代码。第 3、4 阶段的 20 节课会逐例对照预期和实际结果，03-05、03-07、03-08 还可以换题复练。试试 [03-07 的三个例子](docs/v0.5.0.md#一次练习三个结果)，看看为什么返回值对了，练习却没通过。
+**v0.6.0 正式版** 在 04-10 和 05-10 的「练习」中加入了[连续自测](#连续自测)。清单长度正确，为什么下一步完成了另一项？函数返回两项，为什么文件里只剩一项？按 F6 打开自测，逐步对照预期与实际结果。改好代码后按 Ctrl + F6 原样重跑。自测不计分。
 
-**v0.6.0 本地候选版** 在 04-10 和 05-10 的「练习」中加入了[连续自测](docs/v0.6.0.md)。可以逐步查看任务顺序和文件内容，从第一处差异回到代码，改好后按 Ctrl + F6 原样重跑。自测不计分。以下下载仍为已发布的 v0.5.0。
-
-## 下载 v0.5.0 正式版
+## 下载 v0.6.0 正式版
 
 | Windows x64 下载 | 使用方式 | SHA-256 校验文件 |
 | --- | --- | --- |
-| **[中文安装包（EXE）](https://github.com/SYGod-shen/RustLab/releases/download/v0.5.0/RustLab-0.5.0-Setup-x64.exe)** | 首次安装或从官方 v0.3.3、v0.4.0 升级，自动添加开始菜单快捷方式 | [安装包校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.5.0/RustLab-0.5.0-Setup-x64.exe.sha256) |
-| **[便携版（ZIP）](https://github.com/SYGod-shen/RustLab/releases/download/v0.5.0/RustLab-windows-x64.zip)** | 解压后双击 `RustLab\RustLab.exe`，无需安装 | [便携版校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.5.0/RustLab-windows-x64.zip.sha256) |
+| **[中文安装包（EXE）](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-0.6.0-Setup-x64.exe)** | 首次安装，或从官方 v0.3.3、v0.4.0、v0.5.0 升级 | [安装包校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-0.6.0-Setup-x64.exe.sha256) |
+| **[便携版（ZIP）](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-windows-x64.zip)** | 解压后双击 `RustLab\RustLab.exe`，无需安装 | [便携版校验文件](https://github.com/SYGod-shen/RustLab/releases/download/v0.6.0/RustLab-windows-x64.zip.sha256) |
 
-[v0.5.0 版本说明](docs/v0.5.0.md) · [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.5.0) · [安装与升级](#安装与升级) · [从源代码开发](#从源代码开发)
+[v0.6.0 版本说明](docs/v0.6.0.md) · [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.6.0) · [安装与升级](#安装与升级) · [从源代码开发](#从源代码开发)
 
 ## 版本需求与演示
 
@@ -23,8 +21,8 @@
 | v0.2 | [交互、外观与学习连续性](docs/v0.2-requirements.md) | [主题与布局](docs/appearance.gif)、[缩放预览](docs/zoom.gif)、[诊断与通过反馈](docs/feedback.gif) |
 | v0.3 | [编辑器与语义补全](docs/v0.3-requirements.md) | [批量编辑与版本对比](docs/editor.gif)、[跨模块补全](docs/semantic.gif)、[字符串成员补全](docs/string-completion.gif) |
 | v0.4 | [交互式教学](docs/v0.4-requirements.md) | [v0.4.0 正式版说明](docs/v0.4.0.md) · 所有权与借用对照、八个分步时间轴、中文安装向导 |
-| v0.5 | [看懂报错，独立改对](docs/v0.5-requirements.md) | [v0.5.0 正式版说明](docs/v0.5.0.md) · 关联诊断、逐例验收、三道独立复练 |
-| v0.6 | [连续自测，找到第一处偏差](docs/v0.6-requirements.md) | [v0.6.0 候选版说明](docs/v0.6.0.md) · 自编清单、逐步回放、文件读写与损坏保护 |
+| v0.5 | [看懂报错，独立改对](docs/v0.5-requirements.md) | [v0.5.0 正式版说明](docs/v0.5.0.md) · 关联诊断、[逐例验收](docs/v0.5.0.md#一次练习三个结果)、三道独立复练 |
+| v0.6 | [连续自测，找到第一处偏差](docs/v0.6-requirements.md) | [v0.6.0 正式版说明](docs/v0.6.0.md) · 自编清单、逐步回放、文件读写与损坏保护 |
 
 第一次体验可以从 **03-05「引用与借用」** 开始。先运行会触发 `E0382` 的示例，尝试借用字符串，再进入练习独立完成紧急任务识别。更多版本说明、原生回放和测试入口见[文档索引](docs/README.md)。
 
@@ -33,15 +31,15 @@
 程序未签名，Windows 可能提示未知发布者。请将下载的文件和对应的 `.sha256` 校验文件放在同一个目录，在该目录中用 PowerShell 7 核对。下面以安装包为例，校验便携版时将第一行的文件名换成 `RustLab-windows-x64.zip`。
 
 ```powershell
-$file = '.\RustLab-0.5.0-Setup-x64.exe'
+$file = '.\RustLab-0.6.0-Setup-x64.exe'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw '文件校验失败，请重新下载。' }
 '文件校验通过'
 ```
 
 1. 保存练习并退出 RustLab。双击安装程序，按中文向导选择目录并安装。无需管理员权限，安装程序不会下载 Rust 工具链。
-2. 默认安装在 `%LOCALAPPDATA%\Programs\RustLab`。从官方 v0.3.3 脚本安装版升级时，使用默认目录。从 v0.4.0 安装版升级时，保留原安装目录。更换目录前请先卸载旧版。若遇到同名文件或快捷方式冲突，请先确认原文件用途。
-3. 可按需勾选桌面快捷方式，在完成页选择启动。以后从 Windows 设置的「应用 → 已安装的应用」卸载 RustLab。学习进度、源码、笔记、快照和复练草稿保留在 `%LOCALAPPDATA%\RustLab` 或 `RUSTLAB_HOME` 指定的位置。请勿用旧版脚本卸载向导安装的程序。
+2. 默认安装在 `%LOCALAPPDATA%\Programs\RustLab`。从官方 v0.3.3 脚本安装版升级时，使用默认目录。从 v0.4.0 或 v0.5.0 安装版升级时，保留原安装目录。更换目录前请先卸载旧版。若遇到同名文件或快捷方式冲突，请先确认原文件用途。
+3. 可按需勾选桌面快捷方式，在完成页选择启动。以后从 Windows 设置的「应用 → 已安装的应用」卸载 RustLab。学习进度、源码、笔记、快照、复练草稿和自编场景保留在 `%LOCALAPPDATA%\RustLab` 或 `RUSTLAB_HOME` 指定的位置。请勿用旧版脚本卸载向导安装的程序。
 
 **便携使用**　解压后直接运行 `RustLab\RustLab.exe`，默认与安装版共用学习目录。ZIP 中的 `install.ps1` 仅供脚本部署，便携使用时无需执行。使用安装向导后请避免混用该脚本。
 
@@ -129,7 +127,9 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -
 
 ### 连续自测
 
-在 04-10 或 05-10 的「练习」中点「连续自测」，选好场景后点「运行这组操作」。客户端用当前代码实际运行一次，定位到第一处差异。可以点击任意步骤、回放、查看提示或原始输出。查看记录时不会再次执行代码。点「回到代码」修改，再按 Ctrl + F6 重跑。
+在 04-10 或 05-10 的「练习」中点「连续自测」。可以先点左侧的步骤，预览每一步应该得到的结果。第一次打开练习时，先把 04-10 的 `apply` 或 05-10 的 `sync` 中的 `todo!` 换成自己的实现，再选好场景，点击「运行这组操作」。
+
+客户端会用当前代码运行这组操作。如果有差异，面板会停在第一次出错的步骤。可以逐步查看、回放或展开原始输出，查看记录时不会再次执行代码。点「回到代码」修改，再按 Ctrl + F6 重跑。
 
 - **04-10 任务清单**　依次完成同一项两次，看看它会不会又变回待办。复制「删除后再完成」，尝试只改一个下标，比较删除第一项与最后一项的结果。自编输入可以命名保存。
 - **05-10 重启后找回任务**　选择「读写清单」，对比 `sync` 的返回值与临时文件里实际保存的清单。最后一步在同一进程再次读取。选择「损坏保护」，可进一步检查返回 `InvalidData` 时原始字节是否还在。自测每次使用新的内置样本，练习目录中的 `taskflow.json` 不会被带入。
@@ -181,7 +181,7 @@ pwsh -File .\scripts\test-package.ps1
 
 推送到 `main` 或向 `main` 提交 Pull Request 时，[Windows CI](https://github.com/SYGod-shen/RustLab/actions/workflows/windows-ci.yml) 会在 Windows x64 环境里通过 mise 准备工具链，运行下方验证、打包，并测试当前用户安装、快捷方式和卸载。也可以在这个页面选择 **Run workflow** 手动执行。
 
-主分支推送和手动运行成功后，开发者可在运行记录的 **Artifacts** 中下载该次构建的文件，保留 14 天。正式版请从 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.5.0) 获取。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
+主分支推送和手动运行成功后，开发者可在运行记录的 **Artifacts** 中下载该次构建的文件，保留 14 天。正式版请从 [GitHub Releases](https://github.com/SYGod-shen/RustLab/releases/tag/v0.6.0) 获取。Pull Request 也会执行验证和打包，跳过上传。工作流仅申请仓库内容读取权限，不会自动创建标签或修改正式发行版。
 
 `build-setup.ps1` 临时下载固定的 Inno Setup 6.7.4 与对应简体中文翻译，也可以用 `-ToolDirectory` 指定含这两个文件的本地缓存。构建前会核对 SHA-256。本地执行 `test-package.ps1` 会核对 ZIP 结构、内容、版本和校验文件，同目录有安装包时也会检查其 SHA-256。指定 `-UpgradeFromZip` 和官方 v0.4.0 或 v0.5.0 ZIP 路径，可在临时档案中验证便携版升级。安装、从官方 v0.3.3、v0.4.0、v0.5.0 升级及卸载测试只在临时的 GitHub 托管 Windows 环境中执行。详细步骤见[工作流配置](.github/workflows/windows-ci.yml)。
 
@@ -194,7 +194,7 @@ mise exec -- cargo test --locked -p rustlab-app interaction_tests
 mise exec -- cargo run --release --locked -p rustlab-app --features ui-replay -- --replay
 ```
 
-回放程序只向自己的 egui 窗口输入操作，数据隔离在 `target` 内。截图场景使用每秒 40 帧的固定时间步长，方便逐帧复查。发布版不含回放功能。
+回放程序只向自己的 egui 窗口输入操作，数据隔离在 `target` 内。截图场景使用每秒 40 帧的固定时间步长，方便逐帧复查。正式版可以回放学习者的连续自测记录，自动操作窗口和逐帧截图仅用于开发测试。
 
 | 加在第二条命令末尾的参数 | 回放场景 | 输出目录 |
 | --- | --- | --- |
