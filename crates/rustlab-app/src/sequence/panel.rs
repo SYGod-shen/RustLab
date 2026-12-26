@@ -26,7 +26,12 @@ impl App {
         }
         let c = palette(ctx);
         let h = ctx.available_rect().height();
-        let full = (h * 0.48).clamp(310., 398.).min((h - 137.).max(216.));
+        let regression = self.run.sequence.regression.open && self.has_regressions();
+        let full = if regression {
+            (h * 0.55).clamp(370., 457.).min((h - 99.).max(233.))
+        } else {
+            (h * 0.48).clamp(310., 398.).min((h - 137.).max(216.))
+        };
         let open = self.sequence_visible();
         let ordinary = self.run.tab != TAB;
         let normal = self.state.layout.terminal_height.unwrap_or(251.).min(full);
@@ -80,8 +85,15 @@ impl App {
             .exact_height(height)
             .show(ctx, |panel| {
                 let bounds = panel.max_rect();
-                let rect = Rect::from_min_size(bounds.min, vec2(bounds.width(), full))
-                    .shrink2(vec2(margin as f32, if full < 312. { 6. } else { 11. }));
+                let rect =
+                    Rect::from_min_size(bounds.min, vec2(bounds.width(), full)).shrink2(vec2(
+                        margin as f32,
+                        if full < 312. || (regression && full < 355.) {
+                            6.
+                        } else {
+                            11.
+                        },
+                    ));
                 let mut ui = panel.new_child(UiBuilder::new().max_rect(rect));
                 ui.set_clip_rect(panel.clip_rect().intersect(bounds));
                 ui.multiply_opacity(smooth((height - 44.) / (full * 0.42)));
@@ -91,6 +103,10 @@ impl App {
                 ui.spacing_mut().item_spacing = if small { vec2(5., 4.) } else { vec2(8., 7.) };
                 ui.spacing_mut().button_padding = if small { vec2(7., 4.) } else { vec2(11., 5.) };
                 ui.spacing_mut().interact_size.y = 28.;
+                if regression {
+                    self.regression_panel(&mut ui);
+                    return;
+                }
                 self.sequence_header(&mut ui, small);
                 ui.separator();
                 let p = &mut self.run.sequence;
@@ -119,17 +135,30 @@ impl App {
         let mut go_back = false;
         let mut stop = false;
         let mut toggle_history = false;
+        let mut capture = false;
+        let mut library = false;
         let busy = self.run.job.is_some();
         let running = self.run.sequence.pending.is_some();
         let panel = &self.run.sequence;
-        let compact = ui.available_width() < 1080.;
+        let width = ui.available_width();
+        let list = panel.file_scene.is_none();
+        let small = small || (list && width < 1050.);
+        let compact = width < 1080.
+            || (list && panel.book.scenarios.len() > 2 && width < 1180.)
+            || (list && panel.changed_inputs() && width < 1220.);
         ui.horizontal(|ui| {
             ui.set_min_height(36.);
+            if small && panel.file_scene.is_none() {
+                ui.spacing_mut().button_padding.x = 5.;
+                ui.spacing_mut().item_spacing.x = 4.;
+            }
             if !small {
                 sequence_icon(ui);
                 ui.label(txt("连续自测", 17., c.text).strong());
             }
-            pill(ui, "不计分", c.accent);
+            if !small || !panel.changed_inputs() {
+                pill(ui, "不计分", c.accent);
+            }
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal(|ui| {
                     if let Some(selected) = panel.file_scene {
@@ -197,6 +226,19 @@ impl App {
                     }
                 });
             });
+            if panel.file_scene.is_none() {
+                capture = ui
+                    .add_enabled(!busy, Button::new(txt("保存为回归测试", 14., c.accent)))
+                    .on_hover_text("独立保存当前场景，按题意生成每步断言    Alt + F8")
+                    .clicked();
+                let n = panel.regression.count();
+                library = tab_hint(
+                    ui,
+                    &format!("我的测试 {n}"),
+                    false,
+                    "打开回归测试    Shift + F8\n运行全部    F8",
+                );
+            }
             if panel.changed_inputs() {
                 let label = if panel.view.previous_inputs {
                     "查看新操作"
@@ -253,6 +295,12 @@ impl App {
         if let Some(blank) = edit {
             self.edit_scene(blank);
         }
+        if capture {
+            self.capture_regression();
+        }
+        if library {
+            self.open_regressions();
+        }
         if toggle_history {
             let p = &mut self.run.sequence;
             p.choose_inputs(!p.view.previous_inputs);
@@ -276,7 +324,7 @@ fn scenario_menu(ui: &mut Ui, panel: &Panel, all: bool, choose: &mut Option<usiz
         "我的场景"
     };
     ComboBox::from_id_salt("saved-scenes")
-        .width(if all { 198. } else { 128. })
+        .width(if all { 151. } else { 128. })
         .selected_text(title)
         .truncate()
         .show_ui(ui, |ui| {

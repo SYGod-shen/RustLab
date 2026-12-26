@@ -5,6 +5,7 @@ use egui::containers::panel::PanelState;
 use tests::{app, close};
 mod case_writing;
 mod file_sequence;
+mod regression;
 mod self_test;
 
 struct Session {

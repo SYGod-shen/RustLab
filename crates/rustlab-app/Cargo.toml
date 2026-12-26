@@ -8,6 +8,7 @@ ui-replay = []
 preview-0410 = []
 preview-0510 = []
 preview-0708 = []
+preview-regression = []
 
 [dependencies]
 anyhow.workspace = true

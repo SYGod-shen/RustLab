@@ -15,83 +15,6 @@ fn matching<'a>(row: Option<&'a Row>, s: &Saved) -> Option<&'a Row> {
     row.filter(|r| r.saved.case == s.case && r.saved.rule == s.rule)
 }
 
-// Each segment is a test, in the same order as the visible list. Replaying
-// these marks only changes paint and selection, never the Cargo job.
-fn result_strip(ui: &mut Ui, rows: &[&Row], selected: Option<KeyId>, at: f64) -> Option<KeyId> {
-    if rows.is_empty() {
-        return None;
-    }
-    let c = palette(ui.ctx());
-    let w = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(w, 18.), Sense::click());
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let step = w / rows.len() as f32;
-    let gap = (step * 0.12).clamp(1., 4.);
-    let hover = response
-        .hover_pos()
-        .map(|point| (((point.x - rect.left()) / step) as usize).min(rows.len() - 1));
-    let elapsed = (ui.input(|i| i.time) - at) as f32;
-    for (i, row) in rows.iter().enumerate() {
-        let (label, color) = badge(row.status(), c);
-        let progress = if motion_enabled(ui.ctx()) {
-            let delay = i as f32 * (0.85 / rows.len() as f32).min(0.16);
-            let amount = smooth((elapsed - delay) / 0.33);
-            if amount < 1. {
-                ui.ctx().request_repaint();
-            }
-            amount
-        } else {
-            1.
-        };
-        let active = selected == Some(row.saved.id) || hover == Some(i);
-        let x = rect.left() + i as f32 * step;
-        let shape = Rect::from_min_max(
-            pos2(x + gap / 2., rect.top() + 1.),
-            pos2(x + step - gap / 2., rect.bottom() - 1.),
-        );
-        let fill = blend(c.raised, color, if active { 0.26 } else { 0.12 });
-        ui.painter().rect_filled(shape, 4., fill);
-        if step > 69. {
-            ui.painter().text(
-                shape.center(),
-                Align2::CENTER_CENTER,
-                format!("{:02}  {label}", i + 1),
-                FontId::proportional(11.5),
-                color.gamma_multiply(progress),
-            );
-        }
-        let mut bar = shape;
-        bar.set_top(if step < 69. {
-            shape.top()
-        } else {
-            shape.bottom() - 2.
-        });
-        bar.set_width(shape.width() * progress);
-        ui.painter().rect_filled(
-            bar,
-            2.,
-            color.gamma_multiply(if active { 1. } else { 0.68 }),
-        );
-        if active {
-            ui.painter()
-                .rect_stroke(shape, 4., Stroke::new(1.0_f32, color), StrokeKind::Inside);
-        }
-    }
-    if let Some(i) = hover {
-        let row = rows[i];
-        let clicked = response.clicked();
-        response.on_hover_text(format!(
-            "{}   ·   {}\n点击定位这条测试",
-            row.saved.name,
-            badge(row.status(), c).0
-        ));
-        if clicked {
-            return Some(row.saved.id);
-        }
-    }
-    None
-}
-
 impl Panel {
     pub(in crate::case_lab) fn batch_output(&mut self, ui: &mut Ui, screen: &Screen<'_>) {
         let c = palette(ui.ctx());
@@ -338,8 +261,17 @@ impl Panel {
                 },
             );
             if strip && let Some(start) = self.batch.completed_at {
-                let rows: Vec<_> = items.iter().filter_map(|s| self.batch.row(s.id)).collect();
-                if let Some(id) = result_strip(ui, &rows, self.library.selected, start) {
+                let rows: Vec<_> = items
+                    .iter()
+                    .filter_map(|s| {
+                        self.batch.row(s.id).map(|r| personal::Entry {
+                            id: s.id,
+                            name: &s.name,
+                            badge: badge(r.status(), c),
+                        })
+                    })
+                    .collect();
+                if let Some(id) = personal::result_strip(ui, &rows, self.library.selected, start) {
                     self.library.select(Some(id));
                 }
             }
@@ -418,87 +350,24 @@ impl Panel {
                     };
                     let selected = self.library.selected == Some(s.id);
                     let hits = hit_names(self.library.hits(s));
-                    let fraction = if animate && let Some(start) = group.completed_at {
-                        let delay = n.min(8) as f32 * 0.065;
-                        let value = smooth(((now - start) as f32 - delay) / 0.27);
-                        if value < 1. {
-                            ui.ctx().request_repaint();
-                        }
-                        value
+                    let elapsed = if animate {
+                        group
+                            .completed_at
+                            .map(|start| (now - start) as f32 - n.min(8) as f32 * 0.065)
                     } else {
-                        1.
+                        None
                     };
-                    let w = ui.available_width() - 4.;
-                    let height = if screen.narrow { 35. } else { 39. };
-                    let (rect, response) = ui.allocate_exact_size(vec2(w, height), Sense::click());
-                    let response = response
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .on_hover_text(format!("{}\n{}", s.name, s.case.assertion()));
-                    let amount =
-                        toggle_amount(ui.ctx(), response.id.with("selected"), selected, 0.18);
-                    let paint = ui.painter();
-                    paint.rect_filled(
-                        rect,
-                        8.,
-                        blend(
-                            blend(c.panel, c.raised, hover_amount(&response)),
-                            c.selected,
-                            amount,
-                        ),
-                    );
-                    if response.has_focus() {
-                        paint.rect_stroke(
-                            rect,
-                            8.,
-                            Stroke::new(1.0_f32, c.blue),
-                            StrokeKind::Inside,
-                        );
+                    let response = personal::Entry {
+                        id: s.id,
+                        name: &s.name,
+                        badge: (label, color),
                     }
-                    if amount > 0. {
-                        paint.rect_filled(
-                            Rect::from_min_size(
-                                rect.min + vec2(0., 6.),
-                                vec2(3., (height - 12.) * amount),
-                            ),
-                            3.,
-                            c.accent,
-                        );
-                    }
-                    let start = rect.left_center();
-                    paint.text(
-                        start + vec2(10., 0.),
-                        Align2::LEFT_CENTER,
-                        format!("{:02}", index + 1),
-                        FontId::monospace(12.),
-                        c.muted,
-                    );
-                    let name_bound =
-                        Rect::from_min_max(rect.min + vec2(33., 0.), rect.max - vec2(125., 0.));
-                    paint
-                        .with_clip_rect(name_bound.intersect(ui.clip_rect()))
-                        .text(
-                            start + vec2(34., 0.),
-                            Align2::LEFT_CENTER,
-                            &s.name,
-                            FontId::proportional(14.),
-                            c.text,
-                        );
-                    if !hits.is_empty() {
-                        paint.text(
-                            rect.right_center() - vec2(78., 0.),
-                            Align2::RIGHT_CENTER,
-                            hits,
-                            FontId::monospace(13.),
-                            c.accent,
-                        );
-                    }
-                    paint.text(
-                        rect.right_center() - vec2(10., -4. * (1. - fraction)),
-                        Align2::RIGHT_CENTER,
-                        label,
-                        FontId::proportional(13.),
-                        color.gamma_multiply(fraction),
-                    );
+                    .draw(ui, *index, selected, &hits, screen.narrow, elapsed)
+                    .on_hover_text(format!(
+                        "{}\n{}",
+                        s.name,
+                        s.case.assertion()
+                    ));
                     if response.clicked() {
                         self.library.selected = Some(s.id);
                         self.message.clear();

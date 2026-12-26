@@ -29,6 +29,8 @@ enum Scenario {
     CasesSmall,
     Batch,
     BatchSmall,
+    Regression,
+    RegressionSmall,
     Stop,
     Timings,
 }
@@ -60,6 +62,8 @@ impl Scenario {
                 "--case-small" => return Self::CasesSmall,
                 "--batch" => return Self::Batch,
                 "--batch-small" => return Self::BatchSmall,
+                "--regression" => return Self::Regression,
+                "--regression-small" => return Self::RegressionSmall,
                 "--stop" => return Self::Stop,
                 "--timings" => return Self::Timings,
                 _ => {}
@@ -93,6 +97,8 @@ impl Scenario {
             Self::CasesSmall => ("case-small-replay", 700),
             Self::Batch => ("batch-replay", 1008),
             Self::BatchSmall => ("batch-small-replay", 1008),
+            Self::Regression => ("regression-replay", 1380),
+            Self::RegressionSmall => ("regression-small-replay", 1380),
             Self::Stop => ("stop-replay", 60),
             Self::Timings => ("timings", 680),
         }
@@ -110,6 +116,7 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
             | Scenario::ConflictSmall
             | Scenario::Practice
             | Scenario::SequenceSmall
+            | Scenario::RegressionSmall
             | Scenario::FilesSmall
             | Scenario::CasesSmall
             | Scenario::BatchSmall
@@ -149,6 +156,8 @@ pub(super) fn run(mut options: eframe::NativeOptions) -> eframe::Result<()> {
                 scenario,
                 Scenario::Sequence
                     | Scenario::SequenceSmall
+                    | Scenario::Regression
+                    | Scenario::RegressionSmall
                     | Scenario::Files
                     | Scenario::FilesSmall
                     | Scenario::Cases
@@ -333,6 +342,46 @@ impl eframe::App for Replay {
                 });
             }
         };
+        if matches!(
+            self.scenario,
+            Scenario::Regression | Scenario::RegressionSmall
+        ) {
+            let small = self.scenario == Scenario::RegressionSmall;
+            match self.step {
+                34 | 215 if small => self.app.edit_scene(false),
+                65 | 90 | 248 | 272 => key(Modifiers::CTRL, Key::A),
+                68 => raw.events.push(Event::Text("删除末项".into())),
+                93 => raw.events.push(Event::Text("2".into())),
+                251 => raw.events.push(Event::Text("删除首项".into())),
+                275 => raw.events.push(Event::Text("0".into())),
+                314 => key(Modifiers::CTRL, Key::F6),
+                462 if small => self.app.replay_repeat_scene(),
+                1040 | 1075 => {
+                    let needle = if self.step == 1040 {
+                        "swap_remove"
+                    } else {
+                        "!t.1"
+                    };
+                    let (line, text) = self.app.work.files[MAIN]
+                        .lines()
+                        .enumerate()
+                        .find(|(_, s)| s.contains(needle))
+                        .expect("trial implementation");
+                    self.app
+                        .work
+                        .editor
+                        .jump(line + 1, text.find(needle).unwrap() + 1);
+                }
+                1042..=1052 | 1078..=1081 => key(Modifiers::SHIFT, Key::ArrowRight),
+                1056 => raw.events.push(Event::Text("remove".into())),
+                1093 => raw.events.push(Event::Text("true".into())),
+                1112 => key(Modifiers::SHIFT, Key::F8),
+                1158 => key(Modifiers::NONE, Key::F8),
+                1240 => key(Modifiers::ALT | Modifiers::SHIFT, Key::PageDown),
+                _ => self.click_target(raw),
+            }
+            return;
+        }
         let batch = matches!(self.scenario, Scenario::Batch | Scenario::BatchSmall);
         if batch || matches!(self.scenario, Scenario::Cases | Scenario::CasesSmall) {
             let phase = if !batch {
@@ -662,6 +711,23 @@ impl eframe::App for Replay {
             }
         });
         self.app.update(ctx, frame);
+        let regression = matches!(
+            self.scenario,
+            Scenario::Regression | Scenario::RegressionSmall
+        );
+        if regression {
+            self.find_target(ctx);
+            if matches!(self.step, 319 | 550 | 1161) && self.app.run.job.is_some() {
+                assert!(
+                    self.started.elapsed() < Duration::from_secs(300),
+                    "{}",
+                    self.app.run.log
+                );
+                ctx.request_repaint_after(Duration::from_millis(30));
+                return;
+            }
+            self.app.check_regression_frame(self.step);
+        }
         let batch = matches!(self.scenario, Scenario::Batch | Scenario::BatchSmall);
         if batch {
             self.find_target(ctx);
@@ -1120,10 +1186,62 @@ impl eframe::App for Replay {
             println!("frame {}  {:?}", self.step, self.app.page);
             self.logged = Some(self.app.page);
         }
-        let capture = if (sequence || files || cases || batch)
+        let capture = if (sequence || files || cases || batch || regression)
             && std::env::var_os("RUSTLAB_REPLAY_ALL_FRAMES").is_some()
         {
             true
+        } else if regression {
+            matches!(
+                self.step,
+                10 | 29
+                    | 53
+                    | 102
+                    | 125
+                    | 153
+                    | 187
+                    | 209
+                    | 234
+                    | 284
+                    | 309
+                    | 318
+                    | 332
+                    | 357
+                    | 403
+                    | 436
+                    | 477
+                    | 505
+                    | 535
+                    | 548
+                    | 555
+                    | 566
+                    | 578
+                    | 607
+                    | 633
+                    | 667
+                    | 707
+                    | 741
+                    | 763
+                    | 789
+                    | 841
+                    | 899
+                    | 958
+                    | 992
+                    | 1036
+                    | 1053
+                    | 1069
+                    | 1089
+                    | 1106
+                    | 1139
+                    | 1159
+                    | 1172
+                    | 1187
+                    | 1220
+                    | 1267
+                    | 1297
+                    | 1325
+                    | 1364
+                    | 1380
+            )
         } else if batch {
             matches!(
                 self.step,
@@ -1294,6 +1412,59 @@ impl eframe::App for Replay {
 fn target(scenario: Scenario, frame: u32) -> Option<(&'static str, u32)> {
     let events: &[(u32, &str)] = if matches!(scenario, Scenario::Editor | Scenario::EditorSmall) {
         &[(40, "全词"), (53, "替换为"), (78, "全部替换")]
+    } else if matches!(scenario, Scenario::Regression | Scenario::RegressionSmall) {
+        &[
+            (12, "删除后再完成"),
+            (
+                if scenario == Scenario::Regression {
+                    34
+                } else {
+                    1500
+                },
+                "复制编辑",
+            ),
+            (56, "删除后再完成 副本"),
+            (80, "0"),
+            (106, "保存并选用"),
+            (130, "保存为回归测试"),
+            (166, "保存测试"),
+            (196, "← 连续自测"),
+            (
+                if scenario == Scenario::Regression {
+                    215
+                } else {
+                    1500
+                },
+                "编辑场景",
+            ),
+            (238, "删除末项"),
+            (262, "2"),
+            (289, "保存并选用"),
+            (371, "保存为回归测试"),
+            (414, "保存测试"),
+            (439, "← 连续自测"),
+            (
+                if scenario == Scenario::Regression {
+                    462
+                } else {
+                    1500
+                },
+                "重复完成",
+            ),
+            (483, "保存为回归测试"),
+            (510, "保存测试"),
+            (541, "运行全部"),
+            (616, "下一步"),
+            (639, "上一步"),
+            (677, "Rust 代码"),
+            (715, "我的测试 3"),
+            (744, "下一个问题"),
+            (797, "▶ 回放"),
+            (967, "原始输出"),
+            (1000, "我的测试 3"),
+            (1020, "回到代码"),
+            (1280, "▶ 回放"),
+        ]
     } else if matches!(scenario, Scenario::Batch | Scenario::BatchSmall) {
         &[
             (12, "换题练习"),
@@ -1511,21 +1682,32 @@ impl Replay {
     }
     fn find_target(&mut self, ctx: &Context) {
         if let Some((label, 0)) = target(self.scenario, self.step + 1) {
+            let layer = if matches!(
+                self.scenario,
+                Scenario::Regression | Scenario::RegressionSmall
+            ) {
+                ctx.memory(|m| m.top_modal_layer())
+                    .unwrap_or(LayerId::background())
+            } else {
+                LayerId::background()
+            };
             self.target = ctx.graphics(|g| {
-                g.get(LayerId::background())?
-                    .all_entries()
-                    .find_map(|item| {
-                        if let Shape::Text(text) = &item.shape
-                            && text.galley.text().trim().starts_with(label)
-                            && item
-                                .clip_rect
-                                .contains(text.visual_bounding_rect().center())
-                        {
-                            Some(text.visual_bounding_rect().center())
+                g.get(layer)?.all_entries().find_map(|item| {
+                    if let Shape::Text(text) = &item.shape
+                        && (if matches!(label, "0" | "2") {
+                            text.galley.text().trim() == label
                         } else {
-                            None
-                        }
-                    })
+                            text.galley.text().trim().starts_with(label)
+                        })
+                        && item
+                            .clip_rect
+                            .contains(text.visual_bounding_rect().center())
+                    {
+                        Some(text.visual_bounding_rect().center())
+                    } else {
+                        None
+                    }
+                })
             });
         }
     }

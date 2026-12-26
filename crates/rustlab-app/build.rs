@@ -12,10 +12,13 @@ fn main() {
         if cfg!(any(
             feature = "preview-0410",
             feature = "preview-0510",
-            feature = "preview-0708"
+            feature = "preview-0708",
+            feature = "preview-regression"
         )) {
             use winresource::VersionInfo;
-            let (lesson, minor, revision) = if cfg!(feature = "preview-0708") {
+            let (lesson, minor, revision) = if cfg!(feature = "preview-regression") {
+                ("04-10", 7_u64, 3)
+            } else if cfg!(feature = "preview-0708") {
                 ("07-08", 7_u64, 2)
             } else if cfg!(feature = "preview-0510") {
                 ("05-10", 6, 2)

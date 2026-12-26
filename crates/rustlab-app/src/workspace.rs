@@ -904,7 +904,12 @@ impl App {
                     pill(ui, "已停止", colors.muted);
                 } else if matches!(
                     self.run.last_action,
-                    Some(Action::CheckCase | Action::TryCase | Action::Batch)
+                    Some(
+                        Action::CheckCase
+                            | Action::TryCase
+                            | Action::Batch
+                            | Action::Regression { .. }
+                    )
                 ) && self.run.result.is_some()
                 {
                     pill(ui, "个人测试结束", colors.muted);

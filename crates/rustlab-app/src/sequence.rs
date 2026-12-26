@@ -11,6 +11,7 @@ mod files;
 mod model;
 mod panel;
 mod readout;
+mod regression;
 mod states;
 #[cfg(test)]
 mod tests;
@@ -71,6 +72,7 @@ impl View {
 #[derive(Default)]
 pub(super) struct Panel {
     book: builder::Book,
+    regression: regression::Library,
     draft: Option<builder::Draft>,
     // 05-10 has only two built-in scenarios. Never read/write the 04-10 book
     // or take a path from the editor to choose the file being observed.
@@ -100,7 +102,10 @@ impl Panel {
 
     pub(crate) fn load_lesson(&mut self, home: &Path, key: &str) {
         match key {
-            "04-10" => self.load(home),
+            "04-10" => {
+                self.load(home);
+                self.regression.load(home);
+            }
             "05-10" => self.file_scene = Some(files::Scenario::ReadWrite),
             _ => {}
         }
@@ -122,9 +127,11 @@ impl Panel {
     pub(super) fn pause(&mut self) {
         self.view.next = None;
         self.view.remaining = None;
+        self.regression.pause();
     }
 
     pub(super) fn suspend_replay(&mut self, now: f64) {
+        self.regression.suspend(now);
         if let Some(at) = self.view.next.take() {
             self.view.remaining = Some((at - now).max(0.));
         }
@@ -208,7 +215,12 @@ impl App {
         Ok(())
     }
 
-    #[cfg(any(test, feature = "preview-0410", feature = "ui-replay"))]
+    #[cfg(any(
+        test,
+        feature = "preview-0410",
+        feature = "preview-regression",
+        feature = "ui-replay"
+    ))]
     pub(super) fn open_sequence_trial(&mut self) -> Result<()> {
         // Seed an intentionally imperfect draft ONCE. The ordinary starter,
         // example, solution and acceptance criteria all remain the course's.
@@ -244,6 +256,7 @@ impl App {
         if !self.has_sequence() {
             return;
         }
+        self.run.sequence.regression.close();
         if !self.sequence_visible() {
             self.run.sequence.origin = Some(self.work.file.clone());
             self.run.sequence.view.raw = false;
@@ -267,6 +280,7 @@ impl App {
 
     pub(super) fn prepare_sequence(&mut self) -> Result<PathBuf> {
         ensure!(self.has_sequence(), "连续自测仅适用于 04-10 和 05-10 练习");
+        self.run.sequence.regression.close();
         self.run.sequence.prepare(&self.db.root, &self.work.files)
     }
 
@@ -320,6 +334,9 @@ impl App {
         if !self.has_sequence() {
             return;
         }
+        if self.has_regressions() && self.regression_keys(ctx) {
+            return;
+        }
         if self.run.job.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::F6)) {
             self.open_sequence();
             self.launch(Action::Sequence);
@@ -330,6 +347,9 @@ impl App {
         }
         if !self.sequence_visible() {
             self.run.sequence.pause();
+            return;
+        }
+        if self.run.sequence.regression.open {
             return;
         }
         let panel = &mut self.run.sequence;

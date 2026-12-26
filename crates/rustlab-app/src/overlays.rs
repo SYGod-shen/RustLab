@@ -14,6 +14,7 @@ pub(super) enum Dialog {
     Reset,
     Restore(i64),
     Sequence,
+    Regression,
 }
 
 #[derive(Clone, Copy)]
@@ -91,6 +92,7 @@ impl App {
             Dialog::Shortcuts => "help",
             Dialog::Commands => "commands",
             Dialog::Sequence => "sequence-editor",
+            Dialog::Regression => "regression-editor",
             _ => "confirm",
         });
         let mut dismiss = visible.kind == Dialog::Shortcuts
@@ -112,6 +114,7 @@ impl App {
                     let width = match visible.kind {
                         Dialog::Commands => 566.,
                         Dialog::Sequence => 580.,
+                        Dialog::Regression => 808.,
                         _ => 442.,
                     };
                     ui.set_width((ctx.screen_rect().width() - 100.).clamp(260., width));
@@ -120,9 +123,10 @@ impl App {
                             picked = self.command_menu(ui, closing);
                         }
                         Dialog::Shortcuts => {
-                            dismiss |= shortcuts(ui, self.has_sequence(), self.has_case_lab());
+                            dismiss |= shortcuts(ui, self.has_sequence(), self.has_case_lab(), self.has_regressions());
                         }
                         Dialog::Sequence => dismiss |= self.scene_editor(ui, closing),
+                        Dialog::Regression => dismiss |= self.regression_editor(ui, closing),
                         Dialog::Reset | Dialog::Restore(_) => {
                             let reset = visible.kind == Dialog::Reset;
                             section(ui, if reset { "重置当前代码？" } else { "恢复这个快照？" });
@@ -443,7 +447,12 @@ fn status_mark(ui: &Ui, center: Pos2, kind: NoticeKind, amount: f32, color: Colo
     }
 }
 
-fn shortcuts(ui: &mut Ui, sequence: bool, case_lab: bool) -> bool {
+fn shortcuts(ui: &mut Ui, sequence: bool, case_lab: bool, regression: bool) -> bool {
+    const REGRESSION: &[(&str, &str)] = &[
+        ("保存为回归测试 / 我的测试", "Alt + F8 / Shift + F8"),
+        ("只测选中 / 运行全部", "Ctrl + Shift + F6 / F8"),
+        ("回归测试 · 上一条 / 下一条", "Alt + Shift + Page Up / Down"),
+    ];
     const PERSONAL: &[(&str, &str)] = &[
         ("写测试开关 / 检验用例", "F6 / Ctrl + F6"),
         ("测我的代码", "Ctrl + Shift + F6"),
@@ -512,7 +521,12 @@ fn shortcuts(ui: &mut Ui, sequence: bool, case_lab: bool) -> bool {
             &[]
         };
         let rows = if editor { EDITOR } else { GENERAL };
-        for &(label, shortcut) in rows.iter().chain(extras) {
+        let tests = if regression && !editor {
+            REGRESSION
+        } else {
+            &[]
+        };
+        for &(label, shortcut) in rows.iter().chain(extras).chain(tests) {
             ui.horizontal(|ui| {
                 ui.label(txt(label, 14., colors.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -522,7 +536,15 @@ fn shortcuts(ui: &mut Ui, sequence: bool, case_lab: bool) -> bool {
         }
     };
     motion::reveal(ui, "shortcuts-page", editor, |ui| {
-        if ui.ctx().screen_rect().height() < if sequence || case_lab { 580. } else { 440. } {
+        if ui.ctx().screen_rect().height()
+            < if regression {
+                730.
+            } else if sequence || case_lab {
+                580.
+            } else {
+                440.
+            }
+        {
             ScrollArea::vertical()
                 .max_height((ui.ctx().screen_rect().height() - 132.).max(125.))
                 .show(ui, draw);

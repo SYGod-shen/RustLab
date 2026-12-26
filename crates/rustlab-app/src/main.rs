@@ -26,6 +26,7 @@ mod overlays;
 use navigation::{Intent, Navigation};
 use overlays::{Completion, Dialog, NoticeKind, composing};
 mod pages;
+mod personal;
 #[cfg(feature = "ui-replay")]
 mod replay;
 mod sequence;
@@ -117,6 +118,7 @@ impl Console {
             Some((Action::CheckCase, _)) => "正在检验用例…",
             Some((Action::TryCase, _)) => "正在测试我的代码…",
             Some((Action::Batch, _)) => "正在运行个人测试…",
+            Some((Action::Regression { .. }, _)) => "正在运行回归测试…",
             Some((Action::Format, _)) => "正在格式化…",
             Some((Action::Check | Action::Clippy, _)) => "正在检查代码…",
             None => "",
@@ -179,7 +181,8 @@ fn root_dir() -> Result<PathBuf> {
     if cfg!(any(
         feature = "preview-0410",
         feature = "preview-0510",
-        feature = "preview-0708"
+        feature = "preview-0708",
+        feature = "preview-regression"
     )) {
         return Ok(std::env::current_exe()?
             .parent()
@@ -202,7 +205,9 @@ fn main() -> eframe::Result<()> {
         viewport: ViewportBuilder::default()
             .with_inner_size([1320., 840.])
             .with_min_inner_size([940., 620.])
-            .with_title(if cfg!(feature = "preview-0708") {
+            .with_title(if cfg!(feature = "preview-regression") {
+                "RustLab  ·  04-10 回归测试  ·  独立试用版"
+            } else if cfg!(feature = "preview-0708") {
                 "RustLab  ·  07-08 写测试  ·  独立试用版"
             } else if cfg!(feature = "preview-0510") {
                 "RustLab  ·  05-10 文件读写  ·  独立试用版"
@@ -228,15 +233,22 @@ fn main() -> eframe::Result<()> {
             #[cfg(any(
                 feature = "preview-0410",
                 feature = "preview-0510",
-                feature = "preview-0708"
+                feature = "preview-0708",
+                feature = "preview-regression"
             ))]
             let app = {
                 let mut preview = app;
-                #[cfg(feature = "preview-0708")]
+                #[cfg(all(feature = "preview-0708", not(feature = "preview-regression")))]
                 preview.open_case_trial()?;
-                #[cfg(all(feature = "preview-0510", not(feature = "preview-0708")))]
+                #[cfg(all(
+                    feature = "preview-0510",
+                    not(any(feature = "preview-0708", feature = "preview-regression"))
+                ))]
                 preview.open_file_trial()?;
-                #[cfg(not(any(feature = "preview-0510", feature = "preview-0708")))]
+                #[cfg(any(
+                    feature = "preview-regression",
+                    not(any(feature = "preview-0510", feature = "preview-0708"))
+                ))]
                 preview.open_sequence_trial()?;
                 preview
             };
@@ -687,6 +699,7 @@ impl App {
             Action::Probe => self.db.root.clone(),
             Action::Fetch => self.prepare_cache()?,
             Action::Sequence => self.prepare_sequence()?,
+            Action::Regression { selected } => self.prepare_regressions(selected)?,
             Action::Batch => self.prepare_batch(selected)?,
             Action::CheckCase | Action::TryCase => {
                 self.prepare_case(action == Action::CheckCase)?
@@ -734,7 +747,7 @@ impl App {
             self.run.result = None;
             self.run.last_action = Some(action);
             self.run.cancelled = false;
-            self.run.tab = if action == Action::Sequence {
+            self.run.tab = if matches!(action, Action::Sequence | Action::Regression { .. }) {
                 sequence::TAB
             } else if matches!(action, Action::CheckCase | Action::TryCase | Action::Batch) {
                 case_lab::TAB
@@ -749,7 +762,9 @@ impl App {
             action,
             cwd: dir,
             input: self.run.input.clone(),
-            args: if action == Action::Batch {
+            args: if matches!(action, Action::Regression { .. }) {
+                self.run.sequence.regression_targets()
+            } else if action == Action::Batch {
                 self.run.lab.batch_targets()
             } else {
                 self.run
@@ -853,7 +868,11 @@ impl App {
                     let cancelled = cancelled
                         || (matches!(
                             a,
-                            Action::Sequence | Action::CheckCase | Action::TryCase | Action::Batch
+                            Action::Sequence
+                                | Action::CheckCase
+                                | Action::TryCase
+                                | Action::Batch
+                                | Action::Regression { .. }
                         ) && self.run.stopping);
                     self.run.job = None;
                     self.run.stopping = false;
@@ -875,6 +894,10 @@ impl App {
                     }
                     self.run.cancelled = cancelled;
                     self.run.result = (!cancelled).then_some(success);
+                    if matches!(a, Action::Regression { .. }) {
+                        self.finish_regressions(ctx, success, cancelled, failure);
+                        continue;
+                    }
                     if matches!(a, Action::CheckCase | Action::TryCase | Action::Batch) {
                         self.finish_case(ctx, a, success, cancelled, failure);
                         continue;
@@ -1014,13 +1037,12 @@ mod interaction_tests;
 mod tests {
     use super::*;
     pub(super) fn app(name: &str) -> Result<App> {
-        let home = std::env::temp_dir().join(format!(
-            "RustLab-{}-{name}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_micros()
-        ));
+        // Parallel UI sessions can start on the same Windows clock tick.
+        // Reserve a unique directory instead of racing on a timestamp.
+        let home = tempfile::Builder::new()
+            .prefix(&format!("RustLab-{name}-"))
+            .tempdir()?
+            .keep();
         App::new(home)
     }
     pub(super) fn close(a: App) -> Result<()> {

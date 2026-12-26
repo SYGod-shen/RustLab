@@ -4,13 +4,7 @@ use super::{
     *,
 };
 
-pub(super) fn good(c: Palette) -> Color32 {
-    if c.light {
-        Color32::from_rgb(0, 112, 94)
-    } else {
-        Color32::from_rgb(99, 222, 185)
-    }
-}
+pub(super) use crate::personal::good;
 
 pub(super) fn issue(outcome: Outcome) -> &'static str {
     match outcome {

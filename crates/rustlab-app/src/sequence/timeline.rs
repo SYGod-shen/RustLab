@@ -6,7 +6,7 @@ use model::{Op, title};
 const INTERVAL: f64 = 1.55;
 
 impl View {
-    fn advance(&mut self, ui: &Ui, count: usize) {
+    pub(super) fn advance(&mut self, ui: &Ui, count: usize) {
         let now = ui.input(|i| i.time);
         if let Some(next) = self.next {
             if now >= next {
@@ -24,7 +24,7 @@ impl View {
         }
     }
 
-    fn playback(&mut self, ui: &mut Ui, count: usize) {
+    pub(super) fn playback(&mut self, ui: &mut Ui, count: usize) {
         let now = ui.input(|i| i.time);
         let playing = self.next.is_some();
         let label = if playing {
@@ -48,7 +48,7 @@ impl View {
         }
     }
 
-    fn arrows(&mut self, ui: &mut Ui, count: usize) {
+    pub(super) fn arrows(&mut self, ui: &mut Ui, count: usize) {
         let now = ui.input(|i| i.time);
         if ui
             .add_enabled(self.step > 0, Button::new("上一步"))
@@ -320,7 +320,7 @@ pub(super) fn child(parent: &mut Ui, rect: Rect, id: &'static str) -> Ui {
     ui
 }
 
-fn short_op(op: &Op) -> String {
+pub(super) fn short_op(op: &Op) -> String {
     match op {
         Op::Add(s) if s.chars().count() <= 4 => format!("添加 {}", title(s)),
         Op::Add(_) => "添加".into(),

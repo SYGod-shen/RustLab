@@ -196,7 +196,7 @@ pub(super) fn show(
     });
 }
 
-fn verdict(ui: &mut Ui, d: Difference, small: bool) {
+pub(super) fn verdict(ui: &mut Ui, d: Difference, small: bool) {
     let c = palette(ui.ctx());
     let titles = match d.titles {
         Titles::Same => "顺序正确",

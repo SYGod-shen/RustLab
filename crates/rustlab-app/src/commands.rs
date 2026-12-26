@@ -19,6 +19,8 @@ pub(super) enum Command {
     Guide,
     Terminal,
     Sequence,
+    CaptureRegression,
+    Regressions,
     CaseLab,
     GuideSide,
     Compact,
@@ -166,6 +168,38 @@ impl App {
                         "运行全部个人测试",
                         "F8",
                         "写测试 批量 我的测试",
+                    );
+                }
+            }
+            if self.has_regressions() {
+                add(
+                    Command::Regressions,
+                    "工作台",
+                    "我的回归测试",
+                    "Shift + F8",
+                    "回归测试 列表",
+                );
+                if !busy {
+                    add(
+                        Command::CaptureRegression,
+                        "工作台",
+                        "保存为回归测试",
+                        "Alt + F8",
+                        "自编场景 保存",
+                    );
+                    add(
+                        Command::Run(Action::Regression { selected: true }),
+                        "工作台",
+                        "只测选中的回归测试",
+                        "Ctrl + Shift + F6",
+                        "回归 单条",
+                    );
+                    add(
+                        Command::Run(Action::Regression { selected: false }),
+                        "工作台",
+                        "运行全部回归测试",
+                        "F8",
+                        "批量 回归",
                     );
                 }
             }
@@ -580,6 +614,8 @@ impl App {
             Command::Guide => self.toggle_guide(ctx),
             Command::Terminal => self.toggle_terminal(),
             Command::Sequence => self.toggle_sequence(),
+            Command::Regressions => self.open_regressions(),
+            Command::CaptureRegression => self.capture_regression(),
             Command::CaseLab => self.toggle_case_lab(),
             Command::GuideSide => self.state.layout.guide_right = !self.state.layout.guide_right,
             Command::Compact => self.state.layout.compact_nav = !self.state.layout.compact_nav,
